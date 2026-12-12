@@ -150,8 +150,8 @@ CI 매트릭스에 JDK 11 레그가 있다. 따라서 MM E2E는 agent 소스셋 
 
 ### 4.6 트레이서-활성 앱에서의 test.id (S5 귀결 문서화)
 
-트레이서 경로가 켜진 앱에서는 어떤 baggage 헤더도 store 키가 되지 않는다(키 = traceId).
-test.id를 테스트로 귀속하려면 기존 C2 trace/map 매핑을 쓴다 — 이 사이클 변경 없음. 선택
+`traceKeyAutoCreate=true`(트레이서 모드)로 구동된 트레이서-활성 앱에서는 어떤 baggage 헤더도 store 키가 되지 않는다(키 = traceId).
+test.id를 테스트로 귀속하려면 기존 C2 trace/map 매핑을 쓴다. (단, 기본 `traceKeyAutoCreate=false`에서는 후속 설계 `2026-12-12-servlet-filter-and-baggage-fallback-design.md`에 따라 미등록 트레이서 키가 `peek` 후 baggage `test.id`로 폴백한다.) 선택
 확장("Brave baggage test.id 존재 시 자동 매핑 등록")은 매핑의 명시성과 C2 계약 유지를 위해
 비목표로 남긴다(리뷰 이견 시 재론).
 

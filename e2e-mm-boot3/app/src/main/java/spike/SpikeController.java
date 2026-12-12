@@ -54,6 +54,12 @@ public class SpikeController {
         return "requestTraceId=" + requestTraceId() + ";" + workResult;
     }
 
+    @GetMapping("/secured/ping")
+    public String securedPing() {
+        String workResult = syncWorker.work(5);
+        return "secured-ok;requestTraceId=" + requestTraceId() + ";" + workResult;
+    }
+
     @GetMapping("/async")
     public String async() {
         String requestThreadTraceId = requestTraceId();

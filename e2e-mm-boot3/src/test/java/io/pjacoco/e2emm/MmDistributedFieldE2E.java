@@ -43,24 +43,12 @@ import org.junit.jupiter.api.Test;
  * Micrometer/Brave tracer propagating B3 + the {@code test.id} baggage field from A's inbound request
  * to its downstream call on B.
  *
- * <p><strong>Deviation from the task brief's literal procedure (documented per the process
- * instructions: investigate systematically, fix the test rather than weaken assertions):</strong> the
- * brief describes an explicit {@code POST A:/test/start?testId=D1} strict-mode boundary. Empirically
- * (and per design spec &sect;4.6, "트레이서-활성 앱에서의 test.id (S5 귀결 문서화)") that does NOT
- * work on this SUT: both A and B have an always-on Brave tracer ({@code sampling.probability=1.0}), and
- * {@code ServletAdvice.activate()} tries tracer sources (Brave/OTel) BEFORE the baggage/field-header
- * fallback &mdash; on a tracer-active app the fallback is unreachable and the coverage KEY is always
- * the Brave traceId, never a harness-supplied {@code test.id} value (confirmed by re-running the
- * brief's literal procedure: it produced {@code classCount:0, recordedProbes:0}, all probes dropped as
- * "unregistered testId=&lt;traceId&gt;" in strict mode &mdash; the &sect;3 S5 spike finding
- * reproduced). So both instances run {@code traceKeyAutoCreate=true} (matching
- * {@code MmTracerPathE2E#b3TraceIdKeyedStore}'s proven mechanism) and the shared identifier the two
- * execs collect under is the propagated Brave traceId, read back from the response body exactly like
- * {@code MmTracerPathE2E#asyncAttributedToSameStore} does &mdash; NOT the literal harness testId. The
- * harness still sends the {@code HeaderStyle.FIELD} {@code test.id: D1} header (consuming Task 6's
- * harness API per the brief's interface contract) and this test verifies, via B's {@code /sink}
- * header-dump file, that the field header actually survives the two-hop wire propagation &mdash; that
- * wire-level proof is what "REQ-MM-008 E2E cross-reference" in the traceability matrix means here.
+ * <p><strong>Note on tracer mode vs strict baggage mode:</strong> this test exercises the
+ * {@code traceKeyAutoCreate=true} tracer-mode 2-hop propagation path (where Brave traceId is the
+ * shared key across both services, and {@code HeaderStyle.FIELD} propagation is additionally
+ * verified on B's {@code /sink}). For default strict baggage mode ({@code traceKeyAutoCreate=false})
+ * on this same Brave-enabled Boot 3 app, see {@code MmStrictBaggageAndFilterE2E}, which verifies
+ * unregistered Brave traceIds falling through to {@code baggage}/{@code test.id} headers.
  */
 class MmDistributedFieldE2E {
 
