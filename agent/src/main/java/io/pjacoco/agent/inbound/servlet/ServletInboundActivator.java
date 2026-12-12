@@ -1,6 +1,14 @@
 package io.pjacoco.agent.inbound.servlet;
 
+import static net.bytebuddy.matcher.ElementMatchers.failSafe;
+import static net.bytebuddy.matcher.ElementMatchers.hasSuperType;
+import static net.bytebuddy.matcher.ElementMatchers.isAbstract;
+import static net.bytebuddy.matcher.ElementMatchers.isBridge;
+import static net.bytebuddy.matcher.ElementMatchers.isInterface;
+import static net.bytebuddy.matcher.ElementMatchers.isSynthetic;
+import static net.bytebuddy.matcher.ElementMatchers.nameStartsWith;
 import static net.bytebuddy.matcher.ElementMatchers.named;
+import static net.bytebuddy.matcher.ElementMatchers.not;
 import static net.bytebuddy.matcher.ElementMatchers.takesArgument;
 import static net.bytebuddy.matcher.ElementMatchers.takesArguments;
 
@@ -11,14 +19,21 @@ import io.pjacoco.agent.store.TestStoreRegistry;
 import java.lang.instrument.Instrumentation;
 import net.bytebuddy.agent.builder.AgentBuilder;
 import net.bytebuddy.asm.Advice;
+import net.bytebuddy.description.type.TypeDescription;
+import net.bytebuddy.matcher.ElementMatcher;
 
-/** v1 servlet implementation: advises the single {@code HttpServlet#service(ServletRequest,ServletResponse)} choke point.
+/**
+ * Servlet inbound activator: advises both {@code HttpServlet#service(ServletRequest,ServletResponse)}
+ * and {@code FilterChain#doFilter(ServletRequest,ServletResponse)} across the {@code javax.servlet}
+ * (Servlet &le;4 / Spring Boot 2) and {@code jakarta.servlet} (Servlet 5+ / Spring Boot 3–4)
+ * namespaces.
  *
- * <p>Matches both the {@code javax.servlet} (Servlet &le;4 / Spring Boot 2) and the {@code jakarta.servlet}
- * (Servlet 5+ / Spring Boot 3–4, e.g. Tomcat 10/11) namespaces. The two fully-qualified names are disjoint,
- * so for any given target app only the namespace actually on its classpath is ever woven. The woven
- * {@link ServletAdvice} reads the {@code baggage} header reflectively, so it needs no servlet dependency
- * and is identical for both namespaces. */
+ * <p>{@code FilterChain} weaving covers servlet filters (e.g. Spring Security /
+ * {@code JwtAuthenticationFilter}, pre/post filter logic, and early 401/403 short-circuits that
+ * never reach a servlet), while {@code HttpServlet#service} remains installed for filter-less
+ * servlet dispatches (e.g. Jetty with zero filters) and deferred tracer-mode fallback. Both hooks
+ * share {@link ServletAdvice}'s per-thread re-entrancy frame.
+ */
 public final class ServletInboundActivator implements InboundActivator {
 
     public ServletInboundActivator(TestStoreRegistry registry, Metrics metrics, AgentLog log) {
@@ -29,22 +44,57 @@ public final class ServletInboundActivator implements InboundActivator {
 
     @Override
     public void install(Instrumentation inst) {
+        ElementMatcher.Junction<TypeDescription> servletRequest =
+                named("javax.servlet.ServletRequest").or(named("jakarta.servlet.ServletRequest"));
+        ElementMatcher.Junction<TypeDescription> servletResponse =
+                named("javax.servlet.ServletResponse").or(named("jakarta.servlet.ServletResponse"));
+
+        // 1. HttpServlet#service(ServletRequest,ServletResponse) — exact type match, O(1).
         new AgentBuilder.Default()
                 .disableClassFormatChanges()                    // body-only advice: no member changes
                 .with(AgentBuilder.RedefinitionStrategy.RETRANSFORMATION)
-                // HttpServlet declares service(ServletRequest,ServletResponse) — the single entry every
-                // request goes through (subclasses override the HttpServletRequest variant / doGet/doPost).
-                // Match both servlet namespaces; the absent one simply never matches on a given app.
                 .type(named("javax.servlet.http.HttpServlet")
                         .or(named("jakarta.servlet.http.HttpServlet")))
                 .transform((builder, type, classLoader, module, pd) -> builder.visit(
                         Advice.to(ServletAdvice.class).on(
                                 named("service")
                                         .and(takesArguments(2))
-                                        .and(takesArgument(0, named("javax.servlet.ServletRequest")
-                                                .or(named("jakarta.servlet.ServletRequest"))))
-                                        .and(takesArgument(1, named("javax.servlet.ServletResponse")
-                                                .or(named("jakarta.servlet.ServletResponse")))))))
+                                        .and(takesArgument(0, servletRequest))
+                                        .and(takesArgument(1, servletResponse)))))
                 .installOn(inst);
+
+        // 2. FilterChain#doFilter(ServletRequest,ServletResponse) — isolated best-effort install
+        //    so any container/classloader quirk can never disable the HttpServlet hook (REQ-003).
+        //    Ignore JDK/agent/synthetic types (never javax./jakarta.) to keep startup hierarchy
+        //    scans cheap, and wrap hasSuperType in failSafe against optional missing interfaces.
+        try {
+            new AgentBuilder.Default()
+                    .disableClassFormatChanges()
+                    .with(AgentBuilder.RedefinitionStrategy.RETRANSFORMATION)
+                    .ignore(nameStartsWith("java.")
+                            .or(nameStartsWith("jdk."))
+                            .or(nameStartsWith("sun."))
+                            .or(nameStartsWith("com.sun."))
+                            .or(nameStartsWith("io.pjacoco."))
+                            .or(nameStartsWith("org.jacoco."))
+                            .or(nameStartsWith("net.bytebuddy."))
+                            .or(nameStartsWith("org.objectweb.asm."))
+                            .or(isSynthetic()))
+                    .type(failSafe(hasSuperType(
+                                    named("javax.servlet.FilterChain")
+                                            .or(named("jakarta.servlet.FilterChain"))))
+                            .and(not(isInterface())))
+                    .transform((builder, type, classLoader, module, pd) -> builder.visit(
+                            Advice.to(FilterChainAdvice.class).on(
+                                    named("doFilter")
+                                            .and(not(isAbstract()))
+                                            .and(not(isBridge()))
+                                            .and(takesArguments(2))
+                                            .and(takesArgument(0, servletRequest))
+                                            .and(takesArgument(1, servletResponse)))))
+                    .installOn(inst);
+        } catch (Throwable ignored) {
+            // best-effort: HttpServlet hook remains active (REQ-003)
+        }
     }
 }
