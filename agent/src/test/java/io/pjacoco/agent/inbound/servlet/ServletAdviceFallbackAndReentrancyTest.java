@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import io.pjacoco.agent.context.CoverageContext;
+import io.pjacoco.agent.inbound.servlet.foreign.ForeignRequestWrappers;
 import io.pjacoco.agent.observability.AgentLog;
 import io.pjacoco.agent.observability.Metrics;
 import io.pjacoco.agent.output.ExecWriter;
@@ -25,7 +26,6 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletRequestWrapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -431,6 +431,26 @@ class ServletAdviceFallbackAndReentrancyTest {
         ServletAdvice.exitRequest();
         assertNull(CoverageContext.get());
         assertEquals(1L, metrics.missingTestIdInbound.get());
+
+        // Request 3: throwing TestIdSource + throwing request.getHeader() must keep depth balanced
+        ServletAdvice.traceSources = Collections.<TestIdSource>singletonList(new TestIdSource() {
+            public String currentKey() { throw new RuntimeException("boom source"); }
+        });
+        HttpServletRequest throwingReq = mock(HttpServletRequest.class);
+        when(throwingReq.getHeader(org.mockito.ArgumentMatchers.anyString()))
+                .thenThrow(new RuntimeException("boom header"));
+        ServletAdvice.enterFilterChain(throwingReq);
+        ServletAdvice.enterServlet(throwingReq);
+        ServletAdvice.exitRequest();
+        ServletAdvice.exitRequest();
+        assertNull(CoverageContext.get());
+
+        // Request 4 on same thread after throwing request: FRAME must be clean so T_SEQ activates
+        ServletAdvice.traceSources = Collections.<TestIdSource>emptyList();
+        ServletAdvice.enterFilterChain(req1);
+        assertSame(r.peek("T_SEQ"), CoverageContext.get());
+        ServletAdvice.exitRequest();
+        assertNull(CoverageContext.get());
     }
 
     // 15. MockMvc-style pre-bound CoverageContext through enterFilterChain -> enterServlet -> exitRequest
@@ -452,34 +472,38 @@ class ServletAdviceFallbackAndReentrancyTest {
         assertSame(store, CoverageContext.get());
         ServletAdvice.exitRequest();
         assertSame(store, CoverageContext.get());
+        // Outermost exit unconditionally clears CoverageContext (2026-06-19-deactivate-clear-semantics.md).
         ServletAdvice.exitRequest();
         assertNull(CoverageContext.get());
         assertEquals(0L, metrics.missingTestIdInbound.get());
     }
 
-    // 16. Package-private / anonymous HttpServletRequestWrapper + plain Object header reflection safety
+    // 16. Foreign-package package-private & anonymous HttpServletRequestWrapper + plain Object safety
     @Test
     void packagePrivateAndAnonymousRequestWrappersResolveHeadersSafely(@TempDir Path dir) {
         Metrics metrics = new Metrics();
         TestStoreRegistry r = reg(dir, metrics, /* lenient= */ false, /* traceKeyAutoCreate= */ false);
         r.start("T_ANON", null, null);
+        r.start("T_PKG", null, null);
         ServletAdvice.registry = r;
         ServletAdvice.metrics = metrics;
         ServletAdvice.traceSources = Collections.<TestIdSource>emptyList();
 
         HttpServletRequest delegate = mock(HttpServletRequest.class);
-        final Map<String, String> headers = new HashMap<String, String>();
-        headers.put("test.id", "T_ANON");
-        HttpServletRequest anonymousWrapper = new HttpServletRequestWrapper(delegate) {
-            @Override
-            public String getHeader(String name) {
-                return headers.get(name);
-            }
-        };
+        Map<String, String> pkgHeaders = new HashMap<String, String>();
+        pkgHeaders.put("test.id", "T_PKG");
+        HttpServletRequest pkgWrapper = ForeignRequestWrappers.packagePrivate(delegate, pkgHeaders);
+        ServletAdvice.activate(pkgWrapper);
+        assertSame(r.peek("T_PKG"), CoverageContext.get(),
+                "foreign package-private HttpServletRequestWrapper must resolve getHeader via public interface");
+        ServletAdvice.deactivate();
 
+        Map<String, String> anonHeaders = new HashMap<String, String>();
+        anonHeaders.put("test.id", "T_ANON");
+        HttpServletRequest anonymousWrapper = ForeignRequestWrappers.anonymous(delegate, anonHeaders);
         ServletAdvice.activate(anonymousWrapper);
         assertSame(r.peek("T_ANON"), CoverageContext.get(),
-                "anonymous HttpServletRequestWrapper must resolve getHeader via public interface");
+                "foreign anonymous HttpServletRequestWrapper must resolve getHeader via public interface");
         ServletAdvice.deactivate();
 
         // Plain Object (null bootstrap classloader) must not throw

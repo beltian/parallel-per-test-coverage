@@ -283,36 +283,64 @@ public final class ServletAdvice {
     }
 
     /**
-     * Resolves {@code getHeader(String)} once per request. Prefers the public servlet API
-     * interface ({@code jakarta} or {@code javax}) when {@code iface.isInstance(request)} holds so
-     * package-private or anonymous {@code HttpServletRequestWrapper} subclasses do not fail with
-     * {@link IllegalAccessException}, and falls back to {@code request.getClass().getMethod} for
-     * custom stubs.
+     * Per-class cache of the resolved {@code getHeader(String)} method (classloader-GC-safe).
+     * Avoids per-request {@code Class.forName}/{@code ClassNotFoundException} overhead across
+     * {@code javax} and {@code jakarta} apps while still dispatching through the public servlet
+     * interface for non-public/anonymous {@code HttpServletRequestWrapper} subclasses.
      */
+    private static final ClassValue<Method> GET_HEADER_CACHE = new ClassValue<Method>() {
+        @Override
+        protected Method computeValue(Class<?> type) {
+            return resolveGetHeaderMethodForClass(type);
+        }
+    };
+
     private static Method resolveGetHeaderMethod(Object request) {
         if (request == null) return null;
         try {
-            ClassLoader cl = request.getClass().getClassLoader();
-            if (cl != null) {
-                Method m = tryInterfaceGetHeader(cl, "jakarta.servlet.http.HttpServletRequest", request);
-                if (m != null) return m;
-                m = tryInterfaceGetHeader(cl, "javax.servlet.http.HttpServletRequest", request);
-                if (m != null) return m;
+            return GET_HEADER_CACHE.get(request.getClass());
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static Method resolveGetHeaderMethodForClass(Class<?> type) {
+        try {
+            Method ifaceMethod = findServletInterfaceGetHeader(type);
+            if (ifaceMethod != null) {
+                return ifaceMethod;
             }
-            return request.getClass().getMethod("getHeader", String.class);
+            return type.getMethod("getHeader", String.class);
         } catch (Throwable t) {
             return null;   // not an HttpServletRequest / no getHeader(String)
         }
     }
 
-    private static Method tryInterfaceGetHeader(ClassLoader cl, String ifaceName, Object request) {
-        try {
-            Class<?> iface = Class.forName(ifaceName, false, cl);
-            if (iface.isInstance(request)) {
-                return iface.getMethod("getHeader", String.class);
+    private static Method findServletInterfaceGetHeader(Class<?> type) {
+        for (Class<?> cur = type; cur != null; cur = cur.getSuperclass()) {
+            Method m = searchInterfacesForGetHeader(cur.getInterfaces());
+            if (m != null) {
+                return m;
             }
-        } catch (Throwable ignored) {
-            // namespace absent or inaccessible
+        }
+        return null;
+    }
+
+    private static Method searchInterfacesForGetHeader(Class<?>[] interfaces) {
+        for (Class<?> iface : interfaces) {
+            String name = iface.getName();
+            if ("jakarta.servlet.http.HttpServletRequest".equals(name)
+                    || "javax.servlet.http.HttpServletRequest".equals(name)) {
+                try {
+                    return iface.getMethod("getHeader", String.class);
+                } catch (Throwable ignored) {
+                    return null;
+                }
+            }
+            Method nested = searchInterfacesForGetHeader(iface.getInterfaces());
+            if (nested != null) {
+                return nested;
+            }
         }
         return null;
     }

@@ -1,5 +1,6 @@
 package io.pjacoco.agent.inbound.servlet;
 
+import static net.bytebuddy.matcher.ElementMatchers.declaresMethod;
 import static net.bytebuddy.matcher.ElementMatchers.failSafe;
 import static net.bytebuddy.matcher.ElementMatchers.hasSuperType;
 import static net.bytebuddy.matcher.ElementMatchers.isAbstract;
@@ -19,6 +20,7 @@ import io.pjacoco.agent.store.TestStoreRegistry;
 import java.lang.instrument.Instrumentation;
 import net.bytebuddy.agent.builder.AgentBuilder;
 import net.bytebuddy.asm.Advice;
+import net.bytebuddy.description.method.MethodDescription;
 import net.bytebuddy.description.type.TypeDescription;
 import net.bytebuddy.matcher.ElementMatcher;
 
@@ -36,10 +38,13 @@ import net.bytebuddy.matcher.ElementMatcher;
  */
 public final class ServletInboundActivator implements InboundActivator {
 
+    private final AgentLog log;
+
     public ServletInboundActivator(TestStoreRegistry registry, Metrics metrics, AgentLog log) {
         ServletAdvice.registry = registry;   // bind the statics the woven advice reads
         ServletAdvice.metrics  = metrics;
         ServletAdvice.log      = log;
+        this.log = log;
     }
 
     @Override
@@ -65,8 +70,15 @@ public final class ServletInboundActivator implements InboundActivator {
 
         // 2. FilterChain#doFilter(ServletRequest,ServletResponse) — isolated best-effort install
         //    so any container/classloader quirk can never disable the HttpServlet hook (REQ-003).
-        //    Ignore JDK/agent/synthetic types (never javax./jakarta.) to keep startup hierarchy
-        //    scans cheap, and wrap hasSuperType in failSafe against optional missing interfaces.
+        //    Short-circuit on not(isInterface()) and declaresMethod(doFilter) BEFORE walking
+        //    supertype hierarchies with hasSuperType so startup scanning stays cheap.
+        ElementMatcher.Junction<MethodDescription> doFilterMethod =
+                named("doFilter")
+                        .and(not(isAbstract()))
+                        .and(not(isBridge()))
+                        .and(takesArguments(2))
+                        .and(takesArgument(0, servletRequest))
+                        .and(takesArgument(1, servletResponse));
         try {
             new AgentBuilder.Default()
                     .disableClassFormatChanges()
@@ -80,21 +92,19 @@ public final class ServletInboundActivator implements InboundActivator {
                             .or(nameStartsWith("net.bytebuddy."))
                             .or(nameStartsWith("org.objectweb.asm."))
                             .or(isSynthetic()))
-                    .type(failSafe(hasSuperType(
+                    .type(not(isInterface())
+                            .and(failSafe(declaresMethod(doFilterMethod)))
+                            .and(failSafe(hasSuperType(
                                     named("javax.servlet.FilterChain")
-                                            .or(named("jakarta.servlet.FilterChain"))))
-                            .and(not(isInterface())))
+                                            .or(named("jakarta.servlet.FilterChain"))))))
                     .transform((builder, type, classLoader, module, pd) -> builder.visit(
-                            Advice.to(FilterChainAdvice.class).on(
-                                    named("doFilter")
-                                            .and(not(isAbstract()))
-                                            .and(not(isBridge()))
-                                            .and(takesArguments(2))
-                                            .and(takesArgument(0, servletRequest))
-                                            .and(takesArgument(1, servletResponse)))))
+                            Advice.to(FilterChainAdvice.class).on(doFilterMethod)))
                     .installOn(inst);
-        } catch (Throwable ignored) {
-            // best-effort: HttpServlet hook remains active (REQ-003)
+        } catch (Throwable t) {
+            if (log != null) {
+                log.warn("filter-chain",
+                        "failed to install FilterChain advice (HttpServlet hook remains active): " + t);
+            }
         }
     }
 }

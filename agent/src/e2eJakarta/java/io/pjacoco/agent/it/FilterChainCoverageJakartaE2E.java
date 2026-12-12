@@ -70,6 +70,10 @@ class FilterChainCoverageJakartaE2E {
                 resp.getWriter().write("denied");
                 return;
             }
+            if ("throw".equals(req.getHeader("X-Auth"))) {
+                svc.classify(0);                         // line 16: throwing filter branch
+                throw new RuntimeException("simulated jakarta filter failure");
+            }
             svc.greet(true);                             // line 23: pre-filter probe
             chain.doFilter(request, response);           // servlet calls classify(5) -> line 18
             svc.greet(false);                            // line 25: post-filter probe
@@ -96,12 +100,17 @@ class FilterChainCoverageJakartaE2E {
 
     @Test
     void preFilterServletAndPostFilterAllAttributedToSameTestJakarta() throws Exception {
+        Path exec = COVERAGE.resolve("FC_JK_OK.exec");
+        Files.deleteIfExists(exec);
+        int status;
         control("/__coverage__/test/start?testId=FC_JK_OK");
-        int status = call("FC_JK_OK", "allow");
-        control("/__coverage__/test/stop?testId=FC_JK_OK&result=passed");
+        try {
+            status = call("FC_JK_OK", "allow");
+        } finally {
+            control("/__coverage__/test/stop?testId=FC_JK_OK&result=passed");
+        }
 
         assertEquals(200, status);
-        Path exec = COVERAGE.resolve("FC_JK_OK.exec");
         assertTrue(Files.exists(exec), "FC_JK_OK.exec must exist");
         SortedSet<Integer> lines = coveredLines(exec);
         assertTrue(lines.contains(23), "pre-filter line 23 must be covered: " + lines);
@@ -112,17 +121,56 @@ class FilterChainCoverageJakartaE2E {
 
     @Test
     void early401FilterShortCircuitWithoutServletIsCoveredJakarta() throws Exception {
+        Path exec = COVERAGE.resolve("FC_JK_401.exec");
+        Files.deleteIfExists(exec);
+        int status;
         control("/__coverage__/test/start?testId=FC_JK_401");
-        int status = call("FC_JK_401", "deny");
-        control("/__coverage__/test/stop?testId=FC_JK_401&result=passed");
+        try {
+            status = call("FC_JK_401", "deny");
+        } finally {
+            control("/__coverage__/test/stop?testId=FC_JK_401&result=passed");
+        }
 
         assertEquals(401, status);
-        Path exec = COVERAGE.resolve("FC_JK_401.exec");
         assertTrue(Files.exists(exec), "FC_JK_401.exec must exist even when servlet is never invoked");
         SortedSet<Integer> lines = coveredLines(exec);
         assertTrue(lines.contains(13), "early-401 filter line 13 must be covered: " + lines);
+        assertFalse(lines.contains(23), "allow pre-filter line 23 must not be covered on 401: " + lines);
         assertFalse(lines.contains(18), "servlet line 18 must not be covered on 401: " + lines);
         assertFalse(lines.contains(25), "post-filter line 25 must not be covered on 401: " + lines);
+    }
+
+    @Test
+    void throwingFilterUnwindsFrameAndDoesNotCorruptNextRequestJakarta() throws Exception {
+        Path errExec = COVERAGE.resolve("FC_JK_ERR.exec");
+        Path nextExec = COVERAGE.resolve("FC_JK_AFTER_ERR.exec");
+        Files.deleteIfExists(errExec);
+        Files.deleteIfExists(nextExec);
+
+        int errStatus;
+        control("/__coverage__/test/start?testId=FC_JK_ERR");
+        try {
+            errStatus = call("FC_JK_ERR", "throw");
+        } finally {
+            control("/__coverage__/test/stop?testId=FC_JK_ERR&result=failed");
+        }
+        assertEquals(500, errStatus);
+        assertTrue(Files.exists(errExec), "throwing filter probes must still be recorded");
+        assertTrue(coveredLines(errExec).contains(16), "throwing filter branch line 16 must be covered");
+
+        int okStatus;
+        control("/__coverage__/test/start?testId=FC_JK_AFTER_ERR");
+        try {
+            okStatus = call("FC_JK_AFTER_ERR", "allow");
+        } finally {
+            control("/__coverage__/test/stop?testId=FC_JK_AFTER_ERR&result=passed");
+        }
+        assertEquals(200, okStatus);
+        assertTrue(Files.exists(nextExec), "request after throwing filter must record cleanly");
+        SortedSet<Integer> nextLines = coveredLines(nextExec);
+        assertTrue(nextLines.contains(23) && nextLines.contains(18) && nextLines.contains(25),
+                "post-exception request must cover pre/servlet/post lines: " + nextLines);
+        assertFalse(nextLines.contains(16), "must not inherit throwing branch line 16: " + nextLines);
     }
 
     private static int call(String testId, String authHeader) throws Exception {

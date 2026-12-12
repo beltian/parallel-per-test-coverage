@@ -49,6 +49,7 @@ class MmStrictBaggageAndFilterE2E {
     private static final Pattern CONTROL_PORT_LOG = Pattern.compile("control endpoint on 127\\.0\\.0\\.1:(\\d+)");
     private static final Pattern REJECTED_SUMMARY = Pattern.compile("rejected=(\\d+)");
     private static final Pattern FALLBACK_SUMMARY = Pattern.compile("fallbackActivations=(\\d+)");
+    private static final Pattern MISSING_SUMMARY = Pattern.compile("missingTestIdInbound=(\\d+)");
     private static final Pattern REQUEST_TRACE_ID = Pattern.compile("requestTraceId=([0-9a-f]+)");
 
     @Test
@@ -58,8 +59,8 @@ class MmStrictBaggageAndFilterE2E {
         Path destDir = Files.createTempDirectory("mm-strict-filter-dest-");
         Process app = startStrictApp(log, destDir);
         try {
-            int controlPort = awaitPatternFromLog(log, CONTROL_PORT_LOG, 60);
-            int appPort = awaitPatternFromLog(log, TOMCAT_PORT_LOG, 60);
+            int controlPort = awaitPatternFromLog(app, log, CONTROL_PORT_LOG, 60);
+            int appPort = awaitPatternFromLog(app, log, TOMCAT_PORT_LOG, 60);
 
             // 1. Authenticated 200 via W3C baggage: covers pre-filter, controller, and post-filter.
             postControl(controlPort, "/__coverage__/test/start?testId=T_AUTH_OK");
@@ -70,8 +71,8 @@ class MmStrictBaggageAndFilterE2E {
             postControl(controlPort, "/__coverage__/test/stop?testId=T_AUTH_OK&result=passed");
 
             assertEquals(200, okResp.statusCode(), "authenticated request must return 200");
-            assertFalse(okResp.body().contains("requestTraceId=none"),
-                    "Brave tracer must be actively creating a traceId on this app: " + okResp.body());
+            assertTrue(REQUEST_TRACE_ID.matcher(okResp.body()).find(),
+                    "Brave tracer must be actively creating a hex traceId on this app: " + okResp.body());
 
             // 2. Unauthenticated 401 via Brave/Micrometer field header (test.id): filter short-circuits
             //    before DispatcherServlet — early-401 branch must still be attributed to T_AUTH_401.
@@ -85,12 +86,18 @@ class MmStrictBaggageAndFilterE2E {
 
             shutdownGracefully(app);
 
-            // Verify zero strict rejections in agent shutdown summary.
+            // Verify zero strict rejections, exact fallback count, and zero missing test.id signals.
             String fullLog = Files.readString(log.toPath(), StandardCharsets.UTF_8);
             Matcher rej = REJECTED_SUMMARY.matcher(fullLog);
             assertTrue(rej.find(), "agent shutdown summary must appear in log:\n" + fullLog);
             assertEquals("0", rej.group(1),
                     "unregistered Brave traceId must not be counted as strict rejection:\n" + fullLog);
+            Matcher fb = FALLBACK_SUMMARY.matcher(fullLog);
+            assertTrue(fb.find(), "fallbackActivations must appear in log:\n" + fullLog);
+            assertEquals("2", fb.group(1), "both requests must activate via baggage fallback:\n" + fullLog);
+            Matcher miss = MISSING_SUMMARY.matcher(fullLog);
+            assertTrue(miss.find(), "missingTestIdInbound must appear in log:\n" + fullLog);
+            assertEquals("0", miss.group(1), "no missingTestIdInbound expected:\n" + fullLog);
 
             // Verify T_AUTH_OK.exec covers AuthHeaderFilter pre+post AND SpikeController + SyncWorker.
             Path okExec = destDir.resolve("T_AUTH_OK.exec");
@@ -141,7 +148,7 @@ class MmStrictBaggageAndFilterE2E {
                 .redirectOutput(log)
                 .start();
         try {
-            int appPort = awaitPatternFromLog(log, TOMCAT_PORT_LOG, 60);
+            int appPort = awaitPatternFromLog(app, log, TOMCAT_PORT_LOG, 60);
             HttpResponse<String> resp = get(
                     "http://127.0.0.1:" + appPort + "/secured/ping",
                     "baggage", "test.id=SHOULD_NOT_SPLIT",
@@ -236,7 +243,7 @@ class MmStrictBaggageAndFilterE2E {
         }
     }
 
-    private static int awaitPatternFromLog(File log, Pattern pattern, int timeoutSeconds) throws Exception {
+    private static int awaitPatternFromLog(Process proc, File log, Pattern pattern, int timeoutSeconds) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
         while (System.nanoTime() < deadline) {
             if (log.exists()) {
@@ -245,6 +252,11 @@ class MmStrictBaggageAndFilterE2E {
                 if (m.find()) {
                     return Integer.parseInt(m.group(1));
                 }
+            }
+            if (!proc.isAlive()) {
+                String tail = log.exists() ? Files.readString(log.toPath(), StandardCharsets.UTF_8) : "<no log>";
+                fail("Child JVM exited prematurely (code=" + proc.exitValue() + ") before matching "
+                        + pattern + ":\n" + tail);
             }
             Thread.sleep(200);
         }
@@ -267,8 +279,8 @@ class MmStrictBaggageAndFilterE2E {
 
     private static void deleteRecursively(Path dir) {
         if (dir == null || !Files.exists(dir)) return;
-        try {
-            Files.walk(dir).sorted(Comparator.reverseOrder()).forEach(p -> {
+        try (java.util.stream.Stream<Path> walk = Files.walk(dir)) {
+            walk.sorted(Comparator.reverseOrder()).forEach(p -> {
                 try { Files.deleteIfExists(p); } catch (IOException ignored) {}
             });
         } catch (IOException ignored) {}

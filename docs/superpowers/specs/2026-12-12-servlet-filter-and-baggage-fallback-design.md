@@ -208,7 +208,7 @@
 
 ### 5.3 Boot 3 + `micrometer-tracing-bridge-brave` 실전 E2E (`e2e-mm-boot3`)
 - `e2e-mm-boot3` 앱에 Jakarta `OncePerRequestFilter` (`spike.AuthHeaderFilter`, `@Order(Ordered.LOWEST_PRECEDENCE - 10)` — `ServerHttpObservationFilter` 이후 실행) + `SpikeController`에 `/secured/ping` 추가:
-  - 일반 경로(`/sync`, `/async`, `/call-downstream`, `/sink`): pre/post 마킹 메서드 호출 후 그대로 통과 → **기존 E2E 3종(`MmBoot3BootE2E`, `MmTracerPathE2E`, `MmDistributedFieldE2E`) 100% 무회귀**.
+  - 일반 경로(`/sync`, `/async`, `/call-downstream`, `/sink`): `filterChain.doFilter`로 그대로 통과 → **기존 E2E 3종(`MmBoot3BootE2E`, `MmTracerPathE2E`, `MmDistributedFieldE2E`) 100% 무회귀**.
   - `/secured/**` 경로: `X-Auth: valid-token`이 없으면 401 조기 응답(`chain.doFilter` 미호출), 있으면 pre → controller → post 실행.
 - 신규 E2E (`MmStrictBaggageAndFilterE2E`):
   1. **기본 strict 모드(`destdir=<dir>,port=0`, `traceKeyAutoCreate=false` 기본값)** + `micrometer-tracing-bridge-brave` 활성:
