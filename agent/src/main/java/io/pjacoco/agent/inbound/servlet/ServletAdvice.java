@@ -6,8 +6,8 @@ import io.pjacoco.agent.observability.AgentLog;
 import io.pjacoco.agent.observability.Metrics;
 import io.pjacoco.agent.store.TestStore;
 import io.pjacoco.agent.store.TestStoreRegistry;
-import io.pjacoco.agent.trace.CoverageKeyResolver;
 import io.pjacoco.agent.trace.BraveTestIdSource;
+import io.pjacoco.agent.trace.CoverageKeyResolver;
 import io.pjacoco.agent.trace.OtelTestIdSource;
 import io.pjacoco.agent.trace.TestIdSource;
 import java.lang.reflect.Method;
@@ -17,29 +17,36 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import net.bytebuddy.asm.Advice;
 
 /**
- * Woven into {@code HttpServlet.service(ServletRequest,ServletResponse)} (single choke point).
- * The {@code baggage} header is read via reflection so the agent carries no javax.servlet
+ * Woven into {@code HttpServlet.service(ServletRequest,ServletResponse)} and coordinated with
+ * {@link FilterChainAdvice} (woven into {@code FilterChain.doFilter(ServletRequest,ServletResponse)})
+ * via a per-thread re-entrancy {@link RequestFrame}.
+ *
+ * <p>HTTP headers are read via reflection so the agent carries no javax/jakarta servlet
  * compile/runtime dependency (classloader-safe: a bundled servlet-api would be a different Class
- * than the app's). {@link #activate}/{@link #deactivate} are extracted for unit testing.
+ * than the app's). {@link #activate}/{@link #deactivate} remain direct single-invocation entry
+ * points for unit testing; woven advice calls {@link #enterFilterChain}, {@link #enterServlet}, and
+ * {@link #exitRequest}.
  *
  * <p>Key resolution order (highest to lowest priority):
  * <ol>
- *   <li>{@link OtelTestIdSource} — reads the current OTel trace ID from the thread context.</li>
- *   <li>{@link BraveTestIdSource} — reads the current Brave trace ID from the thread context.</li>
+ *   <li>Existing scope-weave context in tracer mode ({@code traceKeyAutoCreate=true} and
+ *       {@code CoverageContext.get() != null}, e.g. {@code OtelAttachAdvice} when unshaded
+ *       {@code opentelemetry-api} is absent from the app classpath) — preserved as-is.</li>
+ *   <li>{@link OtelTestIdSource} / {@link BraveTestIdSource} — in tracer mode uses
+ *       {@link TestStoreRegistry#forCoverageKey(String)} (auto-create); in non-tracer mode uses
+ *       side-effect-free {@link TestStoreRegistry#peek(String)} and falls through to baggage when
+ *       no store is registered for the trace ID.</li>
  *   <li>Local/baggage fallback — reads {@code test.id} from one of three headers, in priority
  *       order: W3C {@code baggage}, Brave/Micrometer {@code test.id} field header, legacy Sleuth
- *       {@code baggage-test.id} field header (REQ-MM-004). See {@link #fallbackTestId}.</li>
+ *       {@code baggage-test.id} field header (REQ-MM-004). Baggage-derived keys always follow
+ *       {@link TestStoreRegistry#active(String)} (REQ-MM-006: never auto-created by
+ *       {@code traceKeyAutoCreate}).</li>
  * </ol>
- * In a no-tracer environment the first two sources return {@code null} (reflective Class.forName
- * throws → best-effort null), so activation falls back to the baggage headers.  Each fallback
- * activation increments {@link Metrics#fallbackActivations} (REQ-019), and the winning header type
- * increments one of {@link Metrics#testIdFromW3cBaggage}, {@link Metrics#testIdFromFieldHeader},
- * {@link Metrics#testIdFromLegacyFieldHeader} (REQ-MM-007).
  *
- * <p>{@link #deactivate} unconditionally clears the {@link CoverageContext} so that thread-pool
- * workers never inherit a previous request's store (REQ-001 thread hygiene).  Async attribution
- * is handled entirely by the trace-scope WEAVE on worker threads — deactivate does not need a
- * guard.  See docs/superpowers/decisions/2026-06-19-deactivate-clear-semantics.md.
+ * <p>Outermost {@link #exitRequest()} unconditionally clears {@link CoverageContext} so that
+ * thread-pool workers never inherit a previous request's store (REQ-001 thread hygiene;
+ * {@code docs/superpowers/decisions/2026-06-19-deactivate-clear-semantics.md}), while inner exits
+ * decrement depth and keep {@link CoverageContext} intact for outer filter post-processing.
  */
 public final class ServletAdvice {
     /** Bound once by ServletInboundActivator; read by the woven advice. */
@@ -64,72 +71,203 @@ public final class ServletAdvice {
     public static volatile List<TestIdSource> traceSources =
             Arrays.<TestIdSource>asList(new OtelTestIdSource(), new BraveTestIdSource());
 
+    /** Per-request-thread re-entrancy frame shared by FilterChain and HttpServlet advice. */
+    private static final ThreadLocal<RequestFrame> FRAME = new ThreadLocal<RequestFrame>();
+
+    private static final class RequestFrame {
+        int depth;
+        boolean activated;
+        boolean rejected;
+        boolean baggageChecked;
+        boolean hadActiveStoreAtEntry;
+    }
+
     private ServletAdvice() {}
 
-    public static void activate(Object request) {
+    /**
+     * Woven entry point for {@code FilterChain#doFilter(ServletRequest,ServletResponse)}.
+     * Must remain {@code public static} because ByteBuddy inlines advice into foreign container
+     * packages (e.g. Tomcat, Jetty, Undertow, Spring Security).
+     */
+    public static void enterFilterChain(Object request) {
+        enterFrame(request, false);
+    }
+
+    /**
+     * Woven entry point for {@code HttpServlet#service(ServletRequest,ServletResponse)}.
+     * Must remain {@code public static} for ByteBuddy advice inlining into servlet packages.
+     */
+    public static void enterServlet(Object request) {
+        enterFrame(request, true);
+    }
+
+    /**
+     * Shared woven exit point for both {@code FilterChain#doFilter} and {@code HttpServlet#service}.
+     * Must remain {@code public static} for ByteBuddy advice inlining.
+     */
+    public static void exitRequest() {
         try {
-            TestStoreRegistry reg = registry;
-            if (request == null || reg == null) return;
-
-            // Try tracer sources first (OTel, Brave).
-            String key = new CoverageKeyResolver(traceSources).resolve();
-            boolean fromFallback = false;
-
-            // If no tracer context is active, fall back to the baggage headers (REQ-007 + REQ-MM-004).
-            if (key == null) {
-                String local = fallbackTestId(request);
-                if (local != null) {
-                    key = local;
-                    fromFallback = true;
-                    Metrics m = metrics;
-                    if (m != null) m.fallbackActivations.incrementAndGet();  // REQ-019 불변식: 3종 공통
+            RequestFrame frame = FRAME.get();
+            if (frame == null || frame.depth <= 1) {
+                try {
+                    if (frame != null
+                            && frame.baggageChecked
+                            && !frame.activated
+                            && !frame.rejected
+                            && CoverageContext.get() == null) {
+                        TestStoreRegistry reg = registry;
+                        if (frame.hadActiveStoreAtEntry || (reg != null && reg.hasActive())) {
+                            reportMissingTestId();
+                        }
+                    }
+                } finally {
+                    deactivate();
                 }
-            }
-
-            if (key != null) {
-                // REQ-MM-006: auto-create (traceKeyAutoCreate) is tracer-key-only. A baggage-fallback-derived
-                // key always follows the plain registry contract (strict/lenient) via active(key).
-                TestStore store = fromFallback ? reg.active(key) : reg.forCoverageKey(key);
-                if (store != null) {
-                    CoverageContext.set(store);
-                }
-            } else if (CoverageContext.get() == null && reg.hasActive()) {
-                // No tracer/baggage test.id, no active context on this thread, but a collection window is
-                // open → this request's probes will be dropped. Surface it (CLS-REQ-001).
-                Metrics mm = metrics;
-                if (mm != null) mm.missingTestIdInbound.incrementAndGet();
-                if (MISSING_ID_WARNED.compareAndSet(false, true)) {
-                    String msg = "inbound HTTP request had no test.id (no tracer scope, no 'baggage: test.id') "
-                            + "and no active in-process context; its probes are not attributed to any test. "
-                            + "For black-box HTTP tests (SpringBootTest RANDOM_PORT + TestRestTemplate/RestAssured) "
-                            + "use the out-of-process baggage model. (logged once; see shutdown summary for totals)";
-                    AgentLog lg = log;
-                    if (lg != null) lg.warn("missing-test-id", msg);
-                    else System.err.println("[pjacoco][WARN] " + msg);
-                }
+            } else {
+                frame.depth--;
             }
         } catch (Throwable ignored) { /* never disturb the app */ }
     }
 
+    private static void enterFrame(Object request, boolean isServlet) {
+        try {
+            RequestFrame frame = FRAME.get();
+            boolean outermost = (frame == null);
+            if (outermost) {
+                frame = new RequestFrame();
+                FRAME.set(frame);
+            }
+            // Increment depth unconditionally before any early return so enter/exit stay paired.
+            frame.depth++;
+
+            TestStoreRegistry reg = registry;
+            if (outermost) {
+                frame.hadActiveStoreAtEntry = (reg != null && reg.hasActive());
+            }
+            if (frame.activated) {
+                return;
+            }
+            // Mid-chain scope weave (e.g. BraveScopeEnterAdvice in ServerHttpObservationFilter)
+            // already bound a store on this thread: recognize it and short-circuit inner entries.
+            if (!outermost && CoverageContext.get() != null) {
+                frame.activated = true;
+                return;
+            }
+            // Run resolution only on outermost entry or when reaching HttpServlet.service while
+            // still unresolved (avoids per-filter reflection overhead across nested chains).
+            if (outermost || isServlet) {
+                boolean allowBaggage = isServlet || (reg != null && !reg.isTraceKeyAutoCreate());
+                activateInternal(request, allowBaggage, /* reportMissing= */ false, frame);
+            }
+        } catch (Throwable ignored) { /* never disturb the app */ }
+    }
+
+    /** Direct single-invocation activation (preserved for unit/integration tests). */
+    public static void activate(Object request) {
+        try {
+            activateInternal(request, /* allowBaggage= */ true, /* reportMissing= */ true, null);
+        } catch (Throwable ignored) { /* never disturb the app */ }
+    }
+
+    /** Unconditionally clears {@link CoverageContext} and any thread-local re-entrancy frame. */
     public static void deactivate() {
+        try { FRAME.remove(); } catch (Throwable ignored) {}
         try { CoverageContext.clear(); } catch (Throwable ignored) {}
+    }
+
+    private static void activateInternal(
+            Object request, boolean allowBaggage, boolean reportMissing, RequestFrame frame) {
+        TestStoreRegistry reg = registry;
+        if (request == null || reg == null) return;
+
+        // 1. In tracer mode, preserve an already-bound scope-weave store (e.g. OtelAttachAdvice
+        //    when unshaded opentelemetry-api is absent from the app classpath) rather than falling
+        //    back to baggage and overwriting it.
+        if (reg.isTraceKeyAutoCreate() && CoverageContext.get() != null) {
+            if (frame != null) frame.activated = true;
+            return;
+        }
+
+        // 2. Try tracer sources first (OTel, Brave).
+        String tracerKey = new CoverageKeyResolver(traceSources).resolve();
+        if (tracerKey != null) {
+            // In tracer mode auto-create via forCoverageKey; in non-tracer mode peek without
+            // side effects so unregistered traceIds fall through to baggage headers instead of
+            // triggering strict rejections or lenient random-traceId stores.
+            TestStore store = reg.isTraceKeyAutoCreate()
+                    ? reg.forCoverageKey(tracerKey)
+                    : reg.peek(tracerKey);
+            if (store != null) {
+                CoverageContext.set(store);
+                if (frame != null) frame.activated = true;
+                return;
+            }
+        }
+
+        // 3. Fall back to baggage headers (REQ-007 + REQ-MM-004).
+        if (allowBaggage && (frame == null || !frame.baggageChecked)) {
+            if (frame != null) frame.baggageChecked = true;
+            String local = fallbackTestId(request);
+            if (local != null) {
+                Metrics m = metrics;
+                if (m != null) m.fallbackActivations.incrementAndGet();  // REQ-019 불변식: 3종 공통
+                // REQ-MM-006: auto-create (traceKeyAutoCreate) is tracer-key-only. A baggage-fallback-derived
+                // key always follows the plain registry contract (strict/lenient) via active(key).
+                TestStore store = reg.active(local);
+                if (store != null) {
+                    CoverageContext.set(store);
+                    if (frame != null) frame.activated = true;
+                } else {
+                    if (frame != null) frame.rejected = true;
+                }
+                return;
+            }
+        }
+
+        // 4. Unresolved request: preserve pre-existing in-process context (e.g. MockMvc);
+        //    otherwise report missing test.id if requested and a collection window is open.
+        if (CoverageContext.get() != null) {
+            if (frame != null) frame.activated = true;
+            return;
+        }
+        if (reportMissing && reg.hasActive()) {
+            reportMissingTestId();
+        }
+    }
+
+    private static void reportMissingTestId() {
+        Metrics mm = metrics;
+        if (mm != null) mm.missingTestIdInbound.incrementAndGet();
+        if (MISSING_ID_WARNED.compareAndSet(false, true)) {
+            String msg = "inbound HTTP request had no test.id (no tracer scope, no 'baggage: test.id') "
+                    + "and no active in-process context; its probes are not attributed to any test. "
+                    + "For black-box HTTP tests (SpringBootTest RANDOM_PORT + TestRestTemplate/RestAssured) "
+                    + "use the out-of-process baggage model. (logged once; see shutdown summary for totals)";
+            AgentLog lg = log;
+            if (lg != null) lg.warn("missing-test-id", msg);
+            else System.err.println("[pjacoco][WARN] " + msg);
+        }
     }
 
     /** 폴백 헤더 순서(REQ-MM-004): W3C baggage → Brave/Micrometer 필드 → legacy Sleuth. */
     static String fallbackTestId(Object request) {
-        String w3c = BaggageParser.testId(header(request, "baggage"));
+        Method getHeader = resolveGetHeaderMethod(request);
+        if (getHeader == null) {
+            return null;
+        }
+        String w3c = BaggageParser.testId(invokeHeader(getHeader, request, "baggage"));
         if (w3c != null) {
             Metrics m = metrics;
             if (m != null) m.testIdFromW3cBaggage.incrementAndGet();
             return w3c;
         }
-        String field = trimToNull(header(request, "test.id"));
+        String field = trimToNull(invokeHeader(getHeader, request, "test.id"));
         if (field != null) {
             Metrics m = metrics;
             if (m != null) m.testIdFromFieldHeader.incrementAndGet();
             return field;
         }
-        String legacy = trimToNull(header(request, "baggage-test.id"));
+        String legacy = trimToNull(invokeHeader(getHeader, request, "baggage-test.id"));
         if (legacy != null) {
             Metrics m = metrics;
             if (m != null) m.testIdFromLegacyFieldHeader.incrementAndGet();
@@ -144,19 +282,53 @@ public final class ServletAdvice {
         return t.isEmpty() ? null : t;                    // REQ-MM-005: 빈 값은 매치 아님
     }
 
-    private static String header(Object request, String name) {
+    /**
+     * Resolves {@code getHeader(String)} once per request. Prefers the public servlet API
+     * interface ({@code jakarta} or {@code javax}) when {@code iface.isInstance(request)} holds so
+     * package-private or anonymous {@code HttpServletRequestWrapper} subclasses do not fail with
+     * {@link IllegalAccessException}, and falls back to {@code request.getClass().getMethod} for
+     * custom stubs.
+     */
+    private static Method resolveGetHeaderMethod(Object request) {
+        if (request == null) return null;
         try {
-            Method m = request.getClass().getMethod("getHeader", String.class);
-            Object v = m.invoke(request, name);
-            return (v instanceof String) ? (String) v : null;
+            ClassLoader cl = request.getClass().getClassLoader();
+            if (cl != null) {
+                Method m = tryInterfaceGetHeader(cl, "jakarta.servlet.http.HttpServletRequest", request);
+                if (m != null) return m;
+                m = tryInterfaceGetHeader(cl, "javax.servlet.http.HttpServletRequest", request);
+                if (m != null) return m;
+            }
+            return request.getClass().getMethod("getHeader", String.class);
         } catch (Throwable t) {
             return null;   // not an HttpServletRequest / no getHeader(String)
         }
     }
 
-    @Advice.OnMethodEnter
-    static void enter(@Advice.Argument(0) Object request) { activate(request); }
+    private static Method tryInterfaceGetHeader(ClassLoader cl, String ifaceName, Object request) {
+        try {
+            Class<?> iface = Class.forName(ifaceName, false, cl);
+            if (iface.isInstance(request)) {
+                return iface.getMethod("getHeader", String.class);
+            }
+        } catch (Throwable ignored) {
+            // namespace absent or inaccessible
+        }
+        return null;
+    }
 
-    @Advice.OnMethodExit(onThrowable = Throwable.class)
-    static void exit() { deactivate(); }
+    private static String invokeHeader(Method getHeader, Object request, String name) {
+        try {
+            Object v = getHeader.invoke(request, name);
+            return (v instanceof String) ? (String) v : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    @Advice.OnMethodEnter(suppress = Throwable.class)
+    static void enter(@Advice.Argument(0) Object request) { enterServlet(request); }
+
+    @Advice.OnMethodExit(onThrowable = Throwable.class, suppress = Throwable.class)
+    static void exit() { exitRequest(); }
 }
