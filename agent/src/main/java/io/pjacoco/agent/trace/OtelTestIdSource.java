@@ -5,6 +5,9 @@ import java.lang.reflect.Method;
 public class OtelTestIdSource implements TestIdSource {
 
     @Override
+    public String sourceName() { return "otel"; }
+
+    @Override
     public String currentKey() {
         try {
             return valid() ? traceId() : null;

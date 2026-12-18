@@ -78,6 +78,7 @@ public final class TraceStoreReaper {
         if (!local.containsKey(key)) {
             // First observation: seed local state and stamp activity so the idle timer starts NOW.
             store.lastActivityMillis(now);
+            store.observeActivity(now);
             local.put(key, new long[]{w, -1L});
             return;
         }
@@ -89,6 +90,7 @@ public final class TraceStoreReaper {
         if (w != lastWrites) {
             // Activity / late write detected.
             store.lastActivityMillis(now);
+            store.observeActivity(now);   // sidecar lastProbeAtMillis (issue #4)
             state[IDX_LAST_WRITES] = w;
             if (flushedAt != -1L) {
                 // Re-flush to capture writes that arrived after the idle flush.

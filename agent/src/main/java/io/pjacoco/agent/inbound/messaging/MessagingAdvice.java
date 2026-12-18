@@ -1,0 +1,152 @@
+package io.pjacoco.agent.inbound.messaging;
+
+import io.pjacoco.agent.context.CoverageContext;
+import io.pjacoco.agent.store.TestStore;
+import io.pjacoco.agent.store.TestStoreRegistry;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import net.bytebuddy.asm.Advice;
+
+/**
+ * Woven into message-listener {@code onMessage(..)} methods (issue #5): when the consumed message
+ * carries the {@code testKeyHeader}, its value is the testId for the duration of the listener call.
+ *
+ * <p>Like the servlet advice, the message is read by reflection through the public API types, so the
+ * agent has no compile or runtime dependency on any messaging library. Supported message shapes:
+ * <ul>
+ *   <li>Kafka {@code ConsumerRecord} — {@code headers().lastHeader(name).value()} as UTF-8;</li>
+ *   <li>JMS {@code Message} (javax / jakarta) — {@code getStringProperty(name)};</li>
+ *   <li>Spring AMQP {@code Message} — {@code getMessageProperties().getHeader(name)};</li>
+ *   <li>Spring messaging {@code Message<?>} — {@code getHeaders().get(name)}.</li>
+ * </ul>
+ * The context is pinned (a tracer scope opened inside the listener cannot replace it) and the
+ * previous context of the consumer thread is restored on exit, so nested listener adapters and
+ * pooled consumer threads keep their own state.
+ */
+public final class MessagingAdvice {
+    /** Bound once by MessagingInboundActivator. */
+    public static volatile TestStoreRegistry registry;
+    /** Header (Kafka header / JMS property / AMQP header) holding the testId; null = off. */
+    public static volatile String testKeyHeader;
+
+    private MessagingAdvice() {}
+
+    /**
+     * Activates the store named by the message's test key header.
+     * @return the state to restore on exit, or {@code null} when nothing was changed.
+     */
+    public static Object[] activate(Object message) {
+        try {
+            TestStoreRegistry reg = registry;
+            String name = testKeyHeader;
+            if (reg == null || name == null || message == null) return null;
+            String value = readHeader(message, name);
+            if (value == null) return null;
+            TestStore store = reg.active(value, "header");   // plain registry contract (REQ-MM-006)
+            if (store == null) return null;
+            Object[] previous = new Object[] {CoverageContext.get(), Boolean.valueOf(CoverageContext.isPinned())};
+            CoverageContext.setPinned(store);
+            return previous;
+        } catch (Throwable ignored) {
+            return null;   // never disturb the app
+        }
+    }
+
+    public static void deactivate(Object[] previous) {
+        if (previous == null) return;
+        try {
+            CoverageContext.restore((TestStore) previous[0], ((Boolean) previous[1]).booleanValue());
+        } catch (Throwable ignored) { }
+    }
+
+    /** Reads {@code name} from any supported message type; null when absent or unsupported. */
+    public static String readHeader(Object message, String name) {
+        if (message == null || name == null) return null;
+        // Kafka ConsumerRecord
+        Object headers = invoke(message, "headers");
+        if (headers != null) {
+            Object header = invoke(headers, "lastHeader", name);
+            if (header != null) return text(invoke(header, "value"));
+            if (!(headers instanceof Map)) return null;
+        }
+        // JMS Message
+        Method jms = find(message.getClass(), "getStringProperty", String.class);
+        if (jms != null) return text(call(jms, message, name));
+        // Spring AMQP Message
+        Object props = invoke(message, "getMessageProperties");
+        if (props != null) return text(invoke(props, "getHeader", name));
+        // Spring messaging Message<?> (MessageHeaders is a Map)
+        Object springHeaders = invoke(message, "getHeaders");
+        if (springHeaders instanceof Map) return text(((Map<?, ?>) springHeaders).get(name));
+        return null;
+    }
+
+    private static String text(Object v) {
+        String s;
+        if (v == null) return null;
+        if (v instanceof byte[]) s = new String((byte[]) v, StandardCharsets.UTF_8);
+        else s = v.toString();
+        s = s.trim();
+        return s.isEmpty() ? null : s;
+    }
+
+    private static Object invoke(Object target, String method) {
+        Method m = find(target.getClass(), method);
+        return m == null ? null : call(m, target);
+    }
+
+    private static Object invoke(Object target, String method, String arg) {
+        Method m = find(target.getClass(), method, String.class);
+        return m == null ? null : call(m, target, arg);
+    }
+
+    private static Object call(Method m, Object target, Object... args) {
+        try {
+            return m.invoke(target, args);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /**
+     * Finds a public method declared by a public type in {@code type}'s hierarchy (class or interface),
+     * so the call works even when the runtime class itself is not public.
+     */
+    static Method find(Class<?> type, String name, Class<?>... params) {
+        for (Class<?> c = type; c != null; c = c.getSuperclass()) {
+            Method m = declared(c, name, params);
+            if (m != null) return m;
+            Method fromInterface = fromInterfaces(c, name, params);
+            if (fromInterface != null) return fromInterface;
+        }
+        return null;
+    }
+
+    private static Method fromInterfaces(Class<?> c, String name, Class<?>... params) {
+        for (Class<?> i : c.getInterfaces()) {
+            Method m = declared(i, name, params);
+            if (m != null) return m;
+            m = fromInterfaces(i, name, params);
+            if (m != null) return m;
+        }
+        return null;
+    }
+
+    private static Method declared(Class<?> c, String name, Class<?>... params) {
+        if (!Modifier.isPublic(c.getModifiers())) return null;
+        try {
+            Method m = c.getDeclaredMethod(name, params);
+            return Modifier.isPublic(m.getModifiers()) ? m : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    @Advice.OnMethodEnter
+    static Object[] enter(@Advice.Argument(0) Object message) { return activate(message); }
+
+    @Advice.OnMethodExit(onThrowable = Throwable.class)
+    static void exit(@Advice.Enter Object[] previous) { deactivate(previous); }
+}

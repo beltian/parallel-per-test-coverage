@@ -10,6 +10,9 @@ public final class LocalTestIdSource implements TestIdSource {
     }
 
     @Override
+    public String sourceName() { return "local"; }
+
+    @Override
     public String currentKey() {
         try {
             return supplier.get();

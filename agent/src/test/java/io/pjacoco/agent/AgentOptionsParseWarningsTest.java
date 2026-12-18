@@ -46,15 +46,19 @@ class AgentOptionsParseWarningsTest {
     void knownKeysSetIsFrozenForThisCycle() throws Exception {
         // REQ-MM-015(a): Surface-invariant guard — no new agent options this cycle.
         // Pin the cardinality of AgentOptions.KNOWN_KEYS (private static final Set<String>).
-        // Any attempt to add a 24th key will fail this assertion and force spec review.
+        // Any attempt to add a key will fail this assertion and force spec review.
+        // 23 -> 26 for the PoC attribution fixes: unattributedExec (#2), excludeGenerated (#3),
+        // testKeyHeader (#5) — see docs/superpowers/requirements/2026-12-18-poc-attribution-fixes.md.
 
-        // Reflection: read private KNOWN_KEYS field and assert its size is exactly 23
+        // Reflection: read private KNOWN_KEYS field and assert its size is exactly 26
         java.lang.reflect.Field knownKeysField = AgentOptions.class.getDeclaredField("KNOWN_KEYS");
         knownKeysField.setAccessible(true);
         @SuppressWarnings("unchecked")
         java.util.Set<String> knownKeys = (java.util.Set<String>) knownKeysField.get(null);
-        assertEquals(23, knownKeys.size(),
-                "KNOWN_KEYS cardinality must remain 23 this cycle; adding new options requires spec update");
+        assertEquals(26, knownKeys.size(),
+                "KNOWN_KEYS cardinality must remain 26 this cycle; adding new options requires spec update");
+        assertTrue(knownKeys.containsAll(java.util.Arrays.asList(
+                "unattributedExec", "excludeGenerated", "testKeyHeader")));
 
         // Behavioral guard: all existing keys parse without warning
         assertTrue(AgentOptions.parse("destdir=/x,control=false").parseWarnings().isEmpty(),

@@ -51,7 +51,10 @@ public final class TraceCoverageMerger {
                 String testId = (mapping == null) ? null : mapping.testIdFor(key);
                 if (testId == null) {
                     testId = key;
-                    if (metrics != null) metrics.unmappedTraceIds.incrementAndGet();
+                    // diagnostic execs (_startup/_unattributed/...) pass through but are not unmapped traces
+                    boolean diagnostic = io.pjacoco.agent.probe.DropAttributor.isDiagnosticExec(
+                            f.getFileName().toString());
+                    if (metrics != null && !diagnostic) metrics.unmappedTraceIds.incrementAndGet();
                 }
                 ExecFileLoader loader = byTestId.get(testId);
                 if (loader == null) { loader = new ExecFileLoader(); byTestId.put(testId, loader); }

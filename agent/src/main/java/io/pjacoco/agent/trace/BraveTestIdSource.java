@@ -5,6 +5,9 @@ import java.lang.reflect.Method;
 public class BraveTestIdSource implements TestIdSource {
 
     @Override
+    public String sourceName() { return "brave"; }
+
+    @Override
     public String currentKey() {
         try {
             String id = resolveTraceId();

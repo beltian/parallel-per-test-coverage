@@ -84,6 +84,11 @@ dependencies {
     integrationTestImplementation("org.eclipse.jetty:jetty-server:9.4.55.v20240627")
     integrationTestImplementation("org.eclipse.jetty:jetty-servlet:9.4.55.v20240627")
     integrationTestImplementation("io.zipkin.brave:brave:5.16.0")
+    // issue #5: real listener/message types for the messaging weave IT (Java 8 bytecode lines)
+    integrationTestImplementation("javax.jms:javax.jms-api:2.0.1")
+    integrationTestImplementation("org.apache.kafka:kafka-clients:3.4.1")
+    integrationTestImplementation("org.springframework.kafka:spring-kafka:2.9.13")
+    integrationTestImplementation("org.springframework.amqp:spring-amqp:2.4.17")
 }
 
 // TargetService/SampleServlet are kept at Java 8 bytecode so jacoco uses ClassFieldProbeArrayStrategy
@@ -162,6 +167,8 @@ val e2eTest = tasks.register<Test>("e2eTest") {
             "-DPJACOCO_E2E_OUTPUT=build/coverage"
         )
     }
+    // forked-JVM e2e (PocAttributionForkedE2E) launches its own child with the shaded jar
+    systemProperty("pjacoco.shadedJar", agentJar.get().asFile.absolutePath)
     // commitSha for the manifest header (spec §5.2)
     environment("PJACOCO_COMMIT", "e2e-deadbeef")
 }

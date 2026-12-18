@@ -82,7 +82,12 @@ public final class TraceScopeBridge implements TraceWeaveHandler {
     public TraceScope enter(String key) {
         TestStore prev = CoverageContext.get();
         try {
-            TestStore store = (key == null) ? null : registry.forCoverageKey(key);
+            // An explicit test key (testKeyHeader, issue #5) pinned this thread's context: it wins over
+            // the trace id, so a nested tracer scope must not switch the store.
+            if (prev != null && CoverageContext.isPinned()) {
+                return new TraceScope(prev, Thread.currentThread());
+            }
+            TestStore store = (key == null) ? null : registry.forCoverageKey(key, "trace");
             if (store != null) {
                 CoverageContext.set(store);
             }

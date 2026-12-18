@@ -16,7 +16,15 @@ public final class AgentOptions {
                     "junit4Auto", "traceKeyAutoCreate", "maxTraceMappings",
                     "traceReaperIntervalMillis", "traceIdleFlushMillis", "traceLateWriteGraceMillis",
                     "inFlightGuardMillis", "includes", "excludes", "inclbootstrapclasses",
-                    "control", "persistOnStop"));
+                    "control", "persistOnStop", "excludeGenerated", "unattributedExec",
+                    "testKeyHeader"));
+
+    /** Runtime-generated proxy classes excluded by default ({@code excludeGenerated=true}, issue #3).
+     *  They run regardless of which test drives them (or with no clear owner), so instrumenting them
+     *  only inflates the per-test attribution denominator. jacoco {@code excludes} syntax. */
+    public static final String GENERATED_CLASS_EXCLUDES =
+            "*$$SpringCGLIB$$*:*$$EnhancerBySpringCGLIB$$*:*$$FastClassBySpringCGLIB$$*"
+            + ":*$$EnhancerByCGLIB$$*:*$HibernateProxy$*";
 
     private final Map<String, String> raw;
     private final java.util.List<String> parseWarnings;
@@ -109,7 +117,31 @@ public final class AgentOptions {
 
     // passed through to jacoco-core instrumentation
     public String includes()    { return get("includes", "*"); }
-    public String excludes()    { return get("excludes", ""); }
+    /** Effective excludes: the user's {@code excludes} plus, unless {@code excludeGenerated=false}, the
+     *  generated-proxy patterns ({@link #GENERATED_CLASS_EXCLUDES}). The two are joined, so a user value
+     *  adds to the defaults instead of silently re-enabling proxy instrumentation. */
+    public String excludes() {
+        String user = get("excludes", "");
+        if (!excludeGenerated()) return user;
+        return user.isEmpty() ? GENERATED_CLASS_EXCLUDES : user + ":" + GENERATED_CLASS_EXCLUDES;
+    }
+    /** The {@code excludes} value exactly as given (empty if unset). */
+    public String userExcludes() { return get("excludes", ""); }
+    /** Exclude runtime-generated proxies (Spring CGLIB, Hibernate) from instrumentation. Default true. */
+    public boolean excludeGenerated() { return Boolean.parseBoolean(get("excludeGenerated", "true")); }
+
+    /** Write probes that no test could be credited with to diagnostic execs at shutdown (issue #2):
+     *  {@code _startup.exec} (before the first test store existed), {@code _unattributed.exec} (no test
+     *  active), {@code _ambiguous.exec} (2+ tests active), {@code _single-active.exec} (exactly one test
+     *  active; already counted in that test's {@code droppedProbes}). Default false. */
+    public boolean unattributedExec() { return Boolean.parseBoolean(get("unattributedExec", "false")); }
+
+    /** Name of an HTTP header / Kafka record header / JMS message property / AMQP header whose value is
+     *  the testId (issue #5). Wins over the OTel/Brave trace id. Unset (default) = off. */
+    public String testKeyHeader() {
+        String v = raw.get("testKeyHeader");
+        return (v == null || v.trim().isEmpty()) ? null : v.trim();
+    }
     /** Whether to instrument JDK runtime classes — those loaded by the bootstrap classloader
      *  (java.*, sun.*) or, on Java 9+, the platform classloader (jdk.*, com.sun.*, java.sql, ...).
      *  Default false. This follows jacoco's {@code inclbootstrapclasses} (which gates the bootstrap

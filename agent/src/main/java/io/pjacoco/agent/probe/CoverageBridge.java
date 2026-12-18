@@ -30,6 +30,12 @@ public final class CoverageBridge {
         PROBE_COUNTS.put(className, count);
     }
 
+    /** Probe-array length for {@code vmName} (falls back to {@code probeId + 1} if unknown). */
+    static int probeCount(String vmName, int probeId) {
+        Integer count = PROBE_COUNTS.get(vmName);
+        return count != null ? count.intValue() : probeId + 1;
+    }
+
     /** Hot path (per probe hit). MUST be cheap and MUST NEVER throw into application code. */
     public static void recordCoverage(Class<?> clazz, long classId, int probeId) {
         // HOT-PATH-BEGIN
@@ -39,7 +45,7 @@ public final class CoverageBridge {
                 Metrics m = metrics;
                 if (m != null) m.droppedNoContext.incrementAndGet();
                 DropAttributor a = attributor;
-                if (a != null) a.attribute();
+                if (a != null) a.attribute(clazz, classId, probeId);
                 return;                                  // untagged thread: drop, but now counted + attributed
             }
             String name = clazz.getName().replace('.', '/');

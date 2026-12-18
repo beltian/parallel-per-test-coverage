@@ -84,7 +84,9 @@ public final class Bootstrap {
         }
 
         CoverageBridge.bindMetrics(metrics);
-        CoverageBridge.bindAttributor(new io.pjacoco.agent.probe.DropAttributor(registry, metrics));
+        final io.pjacoco.agent.probe.DropAttributor dropAttributor =
+                new io.pjacoco.agent.probe.DropAttributor(registry, metrics, options.unattributedExec());
+        CoverageBridge.bindAttributor(dropAttributor);
 
         // Retain the global RuntimeData so the shutdown hook can dump the whole-run aggregate.
         final RuntimeData runtimeData = ProbeInstrumentation.install(inst, options, metrics, log);
@@ -123,6 +125,11 @@ public final class Bootstrap {
                     schedulerRef[0].shutdownNow();
                 }
                 registry.dumpRemainingAsPartial();
+                try {
+                    dropAttributor.writeDiagnostics(writer, outDir, System.currentTimeMillis());
+                } catch (Exception e) {
+                    l.warn("unattributed", "failed to write diagnostic execs: " + e);
+                }
                 if (opts.aggregate()) {
                     try {
                         new AggregateWriter().write(outDir, opts.aggregateFile(), runtimeData);
@@ -139,7 +146,14 @@ public final class Bootstrap {
         }));
 
         // Inbound activation: resolve TestStore from the registry per request, set/clear CoverageContext.
-        new ServletInboundActivator(registry, metrics, log).install(inst);
+        new ServletInboundActivator(registry, metrics, log, options.testKeyHeader()).install(inst);
+
+        // Messaging consumers (Kafka/JMS/AMQP listeners): read the testId from testKeyHeader (issue #5).
+        // Opt-in: without the option nothing is woven.
+        if (options.testKeyHeader() != null) {
+            new io.pjacoco.agent.inbound.messaging.MessagingInboundActivator(
+                    registry, metrics, log, options.testKeyHeader()).install(inst);
+        }
 
         if (options.junit4Auto()) {
             new JUnit4InboundActivator().install(inst);

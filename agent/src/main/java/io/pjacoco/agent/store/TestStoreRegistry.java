@@ -24,9 +24,43 @@ public final class TestStoreRegistry {
     private final boolean traceKeyAutoCreate;
     private final long inFlightGuardMillis;
     private volatile String commitSha;
+    /** Set once the first test store of this JVM is created (start-up vs. between-tests drops, issue #2). */
+    private volatile boolean everHadStore;
 
     private final ConcurrentHashMap<String, TestStore> stores = new ConcurrentHashMap<String, TestStore>();
     private final ConcurrentHashMap<String, Integer> retryCounts = new ConcurrentHashMap<String, Integer>();
+
+    /** Upper bound on remembered evicted keys (issue #1/#4). ~100 bytes per entry. */
+    static final int MAX_KEY_HISTORY = 100000;
+
+    /** Keys whose store was flushed and removed (reaper evict, cap evict, stop) in this JVM, so a store
+     *  recreated for the same key continues it: its exec is merged into the existing file instead of
+     *  overwriting it (issue #1) and its sidecar carries the generation/flush history (issue #4).
+     *  An explicit control-plane {@link #start} forgets the key (fresh test = overwrite, as before).
+     *  Guarded by {@code this}. */
+    private final LinkedHashMap<String, KeyHistory> keyHistory =
+            new LinkedHashMap<String, KeyHistory>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, KeyHistory> eldest) {
+                    return size() > MAX_KEY_HISTORY;
+                }
+            };
+
+    private static final class KeyHistory {
+        final int generation;
+        final int flushCount;
+        final long firstProbeAtMillis;
+        final long lastProbeAtMillis;
+        final String keySource;
+
+        KeyHistory(TestStore s) {
+            this.generation = s.generation();
+            this.flushCount = s.flushCount();
+            this.firstProbeAtMillis = s.firstProbeAtMillis();
+            this.lastProbeAtMillis = s.lastProbeAtMillis();
+            this.keySource = s.keySource();
+        }
+    }
 
     public TestStoreRegistry(Path outputDir, ExecWriter writer, Metrics metrics, AgentLog log,
                              boolean lenient, int maxStores, LongSupplier clock) {
@@ -53,10 +87,17 @@ public final class TestStoreRegistry {
         this.inFlightGuardMillis = inFlightGuardMillis;
     }
 
+    /** Control-plane start: a fresh test lifecycle (a re-start of a known testId overwrites, as before). */
     public synchronized void start(String testId, String shardId, String commitSha) {
+        start(testId, shardId, commitSha, "control", false);
+    }
+
+    private void start(String testId, String shardId, String commitSha, String source, boolean continuation) {
         if (commitSha != null) this.commitSha = commitSha;
         boolean isRetry = stores.containsKey(testId);
-        TestStore store = new TestStore(testId, clock.getAsLong(), shardId);
+        TestStore store = continuation ? newContinuedStore(testId, shardId) : newFreshStore(testId, shardId);
+        store.addKeySource(source);
+        everHadStore = true;
         if (isRetry) {
             Integer prev = retryCounts.get(testId);
             int n = (prev == null ? 0 : prev) + 1;
@@ -71,12 +112,18 @@ public final class TestStoreRegistry {
 
     /** Data-plane lookup (called once per request at activation). Strict: null if unregistered. */
     public TestStore active(String testId) {
+        return active(testId, null);
+    }
+
+    /** As {@link #active(String)}, recording how the key arrived ({@code source}, nullable) on the store. */
+    public TestStore active(String testId, String source) {
         TestStore s = stores.get(testId);
-        if (s != null) return s;
+        if (s != null) {
+            s.addKeySource(source);
+            return s;
+        }
         if (lenient) {
-            return stores.computeIfAbsent(testId, new java.util.function.Function<String, TestStore>() {
-                public TestStore apply(String k) { return new TestStore(k, clock.getAsLong(), null); }
-            });
+            return lenientCreate(testId, source);
         }
         metrics.rejectedUnregistered.incrementAndGet();
         log.warn("unregistered", "request for unregistered testId=" + testId + " (strict mode, not recorded)");
@@ -90,6 +137,8 @@ public final class TestStoreRegistry {
 
     /** Snapshot of currently-active stores (safe to iterate after return). Used by DropAttributor. */
     public Collection<TestStore> activeSnapshot() { return new ArrayList<TestStore>(stores.values()); }
+    /** True once any test store has been created in this JVM. */
+    public boolean hasEverHadStore() { return everHadStore; }
     /** True if any test store is currently active (collection window open). */
     public boolean hasActive() { return !stores.isEmpty(); }
 
@@ -99,13 +148,55 @@ public final class TestStoreRegistry {
      * delegates to {@link #active} (existing strict/lenient behavior, may return null).
      */
     public synchronized TestStore forCoverageKey(String key) {
+        return forCoverageKey(key, null);
+    }
+
+    /** As {@link #forCoverageKey(String)}, recording how the key arrived ({@code source}, nullable). An
+     *  auto-created store for a key evicted earlier in this JVM continues it (issue #1). */
+    public synchronized TestStore forCoverageKey(String key, String source) {
         if (traceKeyAutoCreate) {
-            if (!stores.containsKey(key)) {
-                start(key, null, null);
+            TestStore s = stores.get(key);
+            if (s == null) {
+                start(key, null, null, source, true);
+                return peek(key);
             }
-            return peek(key);
+            s.addKeySource(source);
+            return s;
         }
-        return active(key);
+        return active(key, source);
+    }
+
+    private synchronized TestStore lenientCreate(String testId, String source) {
+        TestStore s = stores.get(testId);
+        if (s == null) {
+            s = newContinuedStore(testId, null);
+            stores.put(testId, s);
+            everHadStore = true;
+        }
+        s.addKeySource(source);
+        return s;
+    }
+
+    /** Fresh lifecycle: forget any earlier generation of the key. Guarded by {@code this}. */
+    private TestStore newFreshStore(String testId, String shardId) {
+        keyHistory.remove(testId);
+        return new TestStore(testId, clock.getAsLong(), shardId);
+    }
+
+    /** Continue an evicted key if one is remembered. Guarded by {@code this}. */
+    private TestStore newContinuedStore(String testId, String shardId) {
+        TestStore store = new TestStore(testId, clock.getAsLong(), shardId);
+        KeyHistory h = keyHistory.remove(testId);
+        if (h != null) {
+            store.continueFrom(h.generation + 1, h.flushCount, h.firstProbeAtMillis, h.lastProbeAtMillis,
+                    h.keySource);
+        }
+        return store;
+    }
+
+    /** Remember a store that was flushed and removed so a later store for its key continues it. */
+    private void remember(TestStore s) {
+        if (s != null) keyHistory.put(s.testId(), new KeyHistory(s));
     }
 
     /** Remove a store WITHOUT flushing (empty-store guard: an activation that recorded nothing). */
@@ -129,6 +220,7 @@ public final class TestStoreRegistry {
         if (store == null) {
             return null;
         }
+        remember(store);
         boolean wasEmpty = store.classCount() == 0 && store.droppedProbes() == 0;
         return new StopResult(store, testId, result, wasEmpty);
     }
@@ -147,6 +239,7 @@ public final class TestStoreRegistry {
                 writer.writeSidecarFile(outputDir, closed.snapshot(), closed.result(), commitSha,
                         stoppedAt, "complete");
             }
+            remember(closed.snapshot());   // refresh: the flush above advanced its flush history
         } catch (Exception e) {
             metrics.swallowedExceptions.incrementAndGet();
             log.warn("flush-error", "persist failed testId=" + closed.testId() + ": " + e);
@@ -190,6 +283,7 @@ public final class TestStoreRegistry {
             return;                                  // truly empty -> discard (no garbage file)
         }
         flush(s, result, "complete");
+        remember(s);
         metrics.testsCompleted.incrementAndGet();
     }
 
@@ -223,7 +317,7 @@ public final class TestStoreRegistry {
 
     /** Remove a store by key WITHOUT flushing (called by reaper after final flush-on-evict). */
     synchronized void evictWithoutFlush(String key) {
-        stores.remove(key);
+        remember(stores.remove(key));
     }
 
     // ---- internal -----------------------------------------------------------------
@@ -250,6 +344,7 @@ public final class TestStoreRegistry {
                 log.warn("cap", "store cap " + maxStores + " exceeded; evicting idle key=" + victim + " as partial");
             }
             flush(s, null, "partial");
+            remember(s);
             metrics.partialDumps.incrementAndGet();
         }
     }

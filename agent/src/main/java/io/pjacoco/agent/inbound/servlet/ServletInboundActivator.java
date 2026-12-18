@@ -22,9 +22,17 @@ import net.bytebuddy.asm.Advice;
 public final class ServletInboundActivator implements InboundActivator {
 
     public ServletInboundActivator(TestStoreRegistry registry, Metrics metrics, AgentLog log) {
+        this(registry, metrics, log, null);
+    }
+
+    /** @param testKeyHeader header whose value is the testId (issue #5); null/empty = off. */
+    public ServletInboundActivator(TestStoreRegistry registry, Metrics metrics, AgentLog log,
+                                   String testKeyHeader) {
         ServletAdvice.registry = registry;   // bind the statics the woven advice reads
         ServletAdvice.metrics  = metrics;
         ServletAdvice.log      = log;
+        ServletAdvice.testKeyHeader = (testKeyHeader == null || testKeyHeader.trim().isEmpty())
+                ? null : testKeyHeader.trim();
     }
 
     @Override

@@ -19,10 +19,20 @@ public final class CoverageKeyResolver {
      * @return the first non-null key, or {@code null} if all sources returned null or threw.
      */
     public String resolve() {
+        String[] r = resolveWithSource();
+        return r == null ? null : r[0];
+    }
+
+    /**
+     * As {@link #resolve()}, also naming the source that supplied the key.
+     *
+     * @return {@code {key, sourceName}} (sourceName may be null), or {@code null} if no source resolved a key.
+     */
+    public String[] resolveWithSource() {
         for (TestIdSource source : sources) {
             try {
                 String key = source.currentKey();
-                if (key != null) return key;
+                if (key != null) return new String[] {key, source.sourceName()};
             } catch (Throwable ignored) {
                 // best-effort: a throwing source is skipped, not fatal (REQ-003)
             }

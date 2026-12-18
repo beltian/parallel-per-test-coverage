@@ -85,4 +85,14 @@ class TraceCoverageMergerTest {
         assertTrue(!Files.exists(out.resolve("aggregate.exec")), "aggregate.exec must not be merged");
         assertEquals(1L, metrics.unmappedTraceIds.get(), "only T1 counted, not aggregate/dir");
     }
+
+    @Test
+    void diagnosticExecsPassThroughWithoutCountingAsUnmapped(@TempDir Path tmp) throws Exception {  // issue #2
+        Path in = tmp.resolve("in"), out = tmp.resolve("out");
+        writeExec(in, "_unattributed", 7L, "com/x/Other", 0);
+        Metrics metrics = new Metrics();
+        new TraceCoverageMerger().merge(in, traceId -> null, out, metrics);
+        assertNotNull(probesFor(out.resolve("_unattributed.exec"), 7L), "diagnostic exec kept");
+        assertEquals(0, metrics.unmappedTraceIds.get(), "a diagnostic exec is not an unmapped trace");
+    }
 }
