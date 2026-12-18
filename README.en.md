@@ -1,10 +1,10 @@
-# parallel-per-test-coverage
+# pjacoco
 
 > 🇰🇷 [한국어](README.md) · 🇬🇧 **English** (this page)
 
 <p align="center">
-  <a href="https://github.com/beltian/parallel-per-test-coverage/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/beltian/parallel-per-test-coverage/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/beltian/parallel-per-test-coverage/actions/workflows/jacoco-canary.yml"><img alt="JaCoCo version canary" src="https://github.com/beltian/parallel-per-test-coverage/actions/workflows/jacoco-canary.yml/badge.svg"></a>
+  <a href="https://github.com/testseam/pjacoco/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/testseam/pjacoco/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/testseam/pjacoco/actions/workflows/jacoco-canary.yml"><img alt="JaCoCo version canary" src="https://github.com/testseam/pjacoco/actions/workflows/jacoco-canary.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg"></a>
   <img alt="Java" src="https://img.shields.io/badge/Java-8%2B-orange">
   <img alt="JaCoCo" src="https://img.shields.io/badge/JaCoCo-0.8.11%E2%80%930.8.13-brightgreen">
@@ -294,9 +294,9 @@ First get the jar — from [Releases](../../releases/latest), or build it:
 
 ```bash
 # Download a specific version (find the version on the Releases page)
-wget https://github.com/beltian/parallel-per-test-coverage/releases/download/v2.1.0/pjacoco-agent-2.1.0.jar
+wget https://github.com/testseam/pjacoco/releases/download/v2.1.0/pjacoco-agent-2.1.0.jar
 # Or grab the latest release with the gh CLI
-gh release download --repo beltian/parallel-per-test-coverage --pattern 'pjacoco-agent-*.jar'
+gh release download --repo testseam/pjacoco --pattern 'pjacoco-agent-*.jar'
 # Or build it (JDK 17+ to run Gradle; the artifact targets Java 8)
 JAVA_HOME=<jdk17+> ./gradlew :agent:shadowJar    # → agent/build/libs/pjacoco-agent.jar
 ```
@@ -379,13 +379,13 @@ as siblings under one parent directory.
 # Run from the directory that contains both clones (siblings).
 
 # 1) Build the coverage agent (JDK 17+ to run Gradle; the jar itself targets Java 8).
-( cd parallel-per-test-coverage && JAVA_HOME=<jdk17+> ./gradlew :agent:shadowJar )
-#   → parallel-per-test-coverage/agent/build/libs/pjacoco-agent.jar
+( cd pjacoco && JAVA_HOME=<jdk17+> ./gradlew :agent:shadowJar )
+#   → pjacoco/agent/build/libs/pjacoco-agent.jar
 
 # 2) Build spring-petclinic from source, then start it with the agent attached.
 #    includes = the app's packages; the Spring Boot 4 jakarta.servlet / Tomcat 11 stack is supported.
 ( cd spring-petclinic && ./gradlew bootJar )
-java -javaagent:"$PWD/parallel-per-test-coverage/agent/build/libs/pjacoco-agent.jar=destfile=/tmp/petclinic-coverage,port=6310,includes=org.springframework.samples.petclinic.*" \
+java -javaagent:"$PWD/pjacoco/agent/build/libs/pjacoco-agent.jar=destfile=/tmp/petclinic-coverage,port=6310,includes=org.springframework.samples.petclinic.*" \
      -jar "$PWD/spring-petclinic/build/libs/spring-petclinic-4.0.0-SNAPSHOT.jar"
 
 # 3) In another shell, run the parallel black-box suite with per-test coverage routing on.

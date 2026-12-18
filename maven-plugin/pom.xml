@@ -14,7 +14,7 @@
 
   <name>pjacoco-maven-plugin</name>
   <description>Wires the pjacoco -javaagent for per-test coverage (mirrors jacoco:prepare-agent).</description>
-  <url>https://github.com/beltian/parallel-per-test-coverage</url>
+  <url>https://github.com/testseam/pjacoco</url>
 
   <!-- Central-required metadata (mirrors the Gradle modules' shared POM config in build.gradle.kts). -->
   <licenses>
@@ -30,9 +30,9 @@
     </developer>
   </developers>
   <scm>
-    <url>https://github.com/beltian/parallel-per-test-coverage</url>
-    <connection>scm:git:https://github.com/beltian/parallel-per-test-coverage.git</connection>
-    <developerConnection>scm:git:https://github.com/beltian/parallel-per-test-coverage.git</developerConnection>
+    <url>https://github.com/testseam/pjacoco</url>
+    <connection>scm:git:https://github.com/testseam/pjacoco.git</connection>
+    <developerConnection>scm:git:https://github.com/testseam/pjacoco.git</developerConnection>
   </scm>
 
   <properties>

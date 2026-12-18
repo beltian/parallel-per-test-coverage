@@ -33,7 +33,7 @@ allprojects {
     // see docs/PUBLISHING.md "Public release".
     pluginManager.withPlugin("maven-publish") {
         apply(plugin = "signing")
-        val repoUrl = "https://github.com/beltian/parallel-per-test-coverage"
+        val repoUrl = "https://github.com/testseam/pjacoco"
         extensions.configure<PublishingExtension> {
             // Central Portal upload path: every module publishes into ONE root-level staging dir,
             // which the root `centralBundle` task zips into the Portal Publisher API bundle format
