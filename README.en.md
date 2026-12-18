@@ -98,6 +98,8 @@ Test harness                          Target app JVM  (-javaagent:pjacoco-agent.
 >
 > ✅ **Published on the Gradle Plugin Portal:** `plugins { id("dev.testseam.pjacoco") version "3.0.0" }`
 > resolves straight from the Portal — copy the examples below verbatim, no extra setup.
+> (A new plugin id resolves only once the Portal's manual approval completes; until then use the old id
+> `io.github.beltian.pjacoco` at 2.1.0.)
 >
 > (To install everything from source in one step: `./scripts/install-local.sh`.)
 >

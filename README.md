@@ -95,6 +95,7 @@ JaCoCo는 **per-test 분리를 위해 설계되지 않았습니다.** 런타임 
 >
 > ✅ **Gradle Plugin Portal 공개 완료:** `plugins { id("dev.testseam.pjacoco") version "3.0.0" }`
 > 가 Portal에서 바로 resolve됩니다 — 별도 설정 없이 아래 예시를 그대로 사용하세요.
+> (새 id라 Portal 수동 승인이 끝난 뒤부터 resolve됩니다. 승인 전에는 옛 id `io.github.beltian.pjacoco` 2.1.0을 쓰세요.)
 >
 > (소스 전체를 로컬 설치하려면 `./scripts/install-local.sh` — agent·testkit·플러그인 2종을 한 번에 설치)
 >

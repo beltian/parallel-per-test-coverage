@@ -61,12 +61,16 @@ What `release.yml` does for a 3.x version:
 3. Builds `:legacy-relocation` (six POM-only artifacts under `io.github.beltian.pjacoco` at `$VERSION`,
    each `<relocation>` → `dev.testseam.pjacoco:<same artifactId>:$VERSION`; `:legacy-relocation:check`
    guards group/artifactId/version), zips `build/legacy-relocation-bundle.zip` and uploads it
-   (`pjacoco-relocation-$VERSION`) with the **beltian** token.
+   (`pjacoco-relocation-$VERSION`) with the **beltian** token. `:legacy-relocation:check` also runs in
+   `ci.yml` and in the pre-tag build step, so a broken relocation fails before anything is tagged.
 4. Publishes `dev.testseam.pjacoco` to the Plugin Portal (same API key).
 
 All Central uploads are `USER_MANAGED`. **Publish order in the Portal UI:** testseam account
 `pjacoco-$VERSION` (+ maven-plugin) first; check it is live; then beltian account
 `pjacoco-relocation-$VERSION`. A relocation published first would point at an artifact that does not exist yet.
+
+If the relocation upload fails after the tag exists, re-run only that step with `publish-retry.yml`
+(`relocation_poms: true`, v3+ tags only; uses the beltian token).
 
 Plugin Portal: a new plugin id (and a new Maven group) goes through manual approval again; for a
 custom-domain id the Portal admins email a DNS TXT record to add as proof of `testseam.dev` ownership

@@ -40,10 +40,14 @@ allprojects {
             // (repository-layout tree incl. .asc signatures + Gradle-generated checksums).
             // Run from a clean checkout (release.yml always is) — a dirty staging dir would leak
             // stale files into the bundle.
-            repositories {
-                maven {
-                    name = "centralStaging"
-                    url = uri(rootProject.layout.buildDirectory.dir("staging-deploy"))
+            // :legacy-relocation publishes io.github.beltian.pjacoco POMs, verified in a different Central
+            // account — keep them out of this bundle structurally (it has its own legacyStaging repo).
+            if (project.name != "legacy-relocation") {
+                repositories {
+                    maven {
+                        name = "centralStaging"
+                        url = uri(rootProject.layout.buildDirectory.dir("staging-deploy"))
+                    }
                 }
             }
             publications.withType<MavenPublication>().configureEach {
@@ -169,4 +173,5 @@ tasks.register<Zip>("legacyRelocationBundle") {
     from(layout.buildDirectory.dir("legacy-staging-deploy"))
     destinationDirectory.set(layout.buildDirectory)
     archiveFileName.set("legacy-relocation-bundle.zip")
+    mustRunAfter(":legacy-relocation:publishAllPublicationsToLegacyStagingRepository")
 }

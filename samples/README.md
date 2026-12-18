@@ -22,7 +22,7 @@ ls samples/gradle-sample/build/pjacoco/      # one <Class#method>.exec (+ .json)
 ```
 
 What it shows:
-- `build.gradle.kts`: apply `id("io.pjacoco.gradle")`, set `pjacoco { includes; attachTo = ["test"] }`,
+- `build.gradle.kts`: apply `id("dev.testseam.pjacoco")`, set `pjacoco { includes; attachTo = ["test"] }`,
   add the `pjacoco-testkit-*` dependencies — the plugin injects the agent + `-Dpjacoco.control-url`.
 - `OwnerRestAssuredIT` (JUnit 5): `@ExtendWith(PjacocoExtension)` + `PjacocoRestAssured.enable()`; two
   tests run **in parallel** against the same server but hit **different SUT classes**, so each

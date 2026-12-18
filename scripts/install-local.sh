@@ -36,5 +36,5 @@ if [ "${1:-}" != "" ]; then
 fi
 mvn -B -ntp -f maven-plugin/pom.xml -DskipTests ${MVN_AGENT_ARG[@]+"${MVN_AGENT_ARG[@]}"} install
 
-echo "==> Done. Installed io.pjacoco artifacts to ~/.m2:"
-echo "    pjacoco-agent, pjacoco-testkit[-junit5|-junit4|-restassured], io.pjacoco.gradle (plugin), pjacoco-maven-plugin"
+echo "==> Done. Installed dev.testseam.pjacoco artifacts to ~/.m2:"
+echo "    pjacoco-agent, pjacoco-testkit[-junit5|-junit4|-restassured], dev.testseam.pjacoco (Gradle plugin), pjacoco-maven-plugin"
