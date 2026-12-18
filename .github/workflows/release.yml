@@ -117,7 +117,8 @@ jobs:
             :agent:test :agent:shadowJar \
             :agent:publishToMavenLocal \
             :testkit-core:publishToMavenLocal :testkit-junit5:publishToMavenLocal \
-            :testkit-junit4:publishToMavenLocal :testkit-restassured:publishToMavenLocal
+            :testkit-junit4:publishToMavenLocal :testkit-restassured:publishToMavenLocal \
+            :legacy-relocation:check
           # Maven plugin jar (resolves dev.testseam.pjacoco:pjacoco-agent:$VERSION from the mavenLocal step above).
           mvn -B -ntp -f maven-plugin/pom.xml -DskipTests "-Dpjacoco.agent.version=$VERSION" package
 
@@ -233,7 +234,7 @@ jobs:
             </servers>
           </settings>
           SETTINGS
-          # The agent 2.x is already in mavenLocal from the build step above.
+          # The agent $VERSION is already in mavenLocal from the build step above.
           mvn -B -ntp -f maven-plugin/pom.xml -Pcentral -DskipTests \
             "-Dpjacoco.agent.version=$VERSION" "-Dgpg.passphrase=$SIGNING_PASSWORD" deploy
 

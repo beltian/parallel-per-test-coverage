@@ -40,6 +40,7 @@ jobs:
           :agent:jacocoTestReport
           :testkit-core:verifyJarEmbedsPom :testkit-junit5:verifyJarEmbedsPom
           :testkit-junit4:verifyJarEmbedsPom :testkit-restassured:verifyJarEmbedsPom
+          :legacy-relocation:check
           -PcondyRelease=${{ matrix.jdk }}
       - name: Upload reports
         if: always()
