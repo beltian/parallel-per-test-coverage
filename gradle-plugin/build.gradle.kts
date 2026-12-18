@@ -41,8 +41,8 @@ dependencies {
 }
 
 gradlePlugin {
-    website.set("https://github.com/beltian/parallel-per-test-coverage")
-    vcsUrl.set("https://github.com/beltian/parallel-per-test-coverage.git")
+    website.set("https://github.com/testseam/pjacoco")
+    vcsUrl.set("https://github.com/testseam/pjacoco.git")
     plugins {
         create("pjacoco") {
             id = "io.github.beltian.pjacoco"

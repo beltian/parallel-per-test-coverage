@@ -1,10 +1,10 @@
-# parallel-per-test-coverage
+# pjacoco
 
 > 🇰🇷 **한국어** (현재 문서) · [English](README.en.md)
 
 <p align="center">
-  <a href="https://github.com/beltian/parallel-per-test-coverage/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/beltian/parallel-per-test-coverage/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/beltian/parallel-per-test-coverage/actions/workflows/jacoco-canary.yml"><img alt="JaCoCo version canary" src="https://github.com/beltian/parallel-per-test-coverage/actions/workflows/jacoco-canary.yml/badge.svg"></a>
+  <a href="https://github.com/testseam/pjacoco/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/testseam/pjacoco/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/testseam/pjacoco/actions/workflows/jacoco-canary.yml"><img alt="JaCoCo version canary" src="https://github.com/testseam/pjacoco/actions/workflows/jacoco-canary.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg"></a>
   <img alt="Java" src="https://img.shields.io/badge/Java-8%2B-orange">
   <img alt="JaCoCo" src="https://img.shields.io/badge/JaCoCo-0.8.11%E2%80%930.8.13-brightgreen">
@@ -356,9 +356,9 @@ java -cp <pjacoco-agent.jar> io.pjacoco.agent.output.TraceMergeMain \
 
 ```bash
 # 특정 버전 받기 (버전은 Releases 페이지에서 확인)
-wget https://github.com/beltian/parallel-per-test-coverage/releases/download/v2.1.0/pjacoco-agent-2.1.0.jar
+wget https://github.com/testseam/pjacoco/releases/download/v2.1.0/pjacoco-agent-2.1.0.jar
 # 또는 gh CLI로 최신 릴리스에서 받기
-gh release download --repo beltian/parallel-per-test-coverage --pattern 'pjacoco-agent-*.jar'
+gh release download --repo testseam/pjacoco --pattern 'pjacoco-agent-*.jar'
 # 또는 직접 빌드 (JDK 17+ 필요; 산출물은 Java 8 호환)
 JAVA_HOME=<jdk17+> ./gradlew :agent:shadowJar    # → agent/build/libs/pjacoco-agent.jar
 ```
@@ -442,13 +442,13 @@ REST Assured 스위트(병렬 실행)에 이 에이전트를 붙여 **테스트�
 # 두 클론을 모두 담고 있는 디렉터리에서 실행.
 
 # 1) 커버리지 에이전트 빌드 (Gradle 실행에 JDK 17+; jar 산출물은 Java 8 호환).
-( cd parallel-per-test-coverage && JAVA_HOME=<jdk17+> ./gradlew :agent:shadowJar )
-#   → parallel-per-test-coverage/agent/build/libs/pjacoco-agent.jar
+( cd pjacoco && JAVA_HOME=<jdk17+> ./gradlew :agent:shadowJar )
+#   → pjacoco/agent/build/libs/pjacoco-agent.jar
 
 # 2) SUT(spring-petclinic)를 현재 소스로 빌드한 뒤, 에이전트를 붙여 기동.
 #    includes = 앱 패키지. Spring Boot 4 의 jakarta.servlet / Tomcat 11 스택 지원.
 ( cd spring-petclinic && ./gradlew bootJar )
-java -javaagent:"$PWD/parallel-per-test-coverage/agent/build/libs/pjacoco-agent.jar=destfile=/tmp/petclinic-coverage,port=6310,includes=org.springframework.samples.petclinic.*" \
+java -javaagent:"$PWD/pjacoco/agent/build/libs/pjacoco-agent.jar=destfile=/tmp/petclinic-coverage,port=6310,includes=org.springframework.samples.petclinic.*" \
      -jar "$PWD/spring-petclinic/build/libs/spring-petclinic-4.0.0-SNAPSHOT.jar"
 
 # 3) (다른 셸에서) 병렬 블랙박스 스위트를 per-test 커버리지 라우팅과 함께 실행.
