@@ -12,7 +12,7 @@ class PjacocoPluginTest {
 
     private Project applied() {
         Project project = ProjectBuilder.builder().build();
-        project.getPlugins().apply("io.github.beltian.pjacoco");
+        project.getPlugins().apply("dev.testseam.pjacoco");
         return project;
     }
 

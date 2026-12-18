@@ -39,7 +39,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # secrets are not readable in step `if:` expressions — surface presence as booleans here.
-      HAS_CENTRAL_CREDS: ${{ secrets.MAVEN_CENTRAL_USERNAME != '' && secrets.MAVEN_CENTRAL_PASSWORD != '' && secrets.SIGNING_KEY != '' && secrets.SIGNING_PASSWORD != '' }}
+      # v3+ tags publish under dev.testseam (CENTRAL_TESTSEAM_* account); v2.x tags under
+      # io.github.beltian (MAVEN_CENTRAL_* account). The publish step picks the pair by tag major.
+      HAS_CENTRAL_CREDS: ${{ secrets.SIGNING_KEY != '' && secrets.SIGNING_PASSWORD != '' && ((secrets.CENTRAL_TESTSEAM_USERNAME != '' && secrets.CENTRAL_TESTSEAM_PASSWORD != '') || (secrets.MAVEN_CENTRAL_USERNAME != '' && secrets.MAVEN_CENTRAL_PASSWORD != '')) }}
       HAS_PORTAL_CREDS: ${{ secrets.GRADLE_PUBLISH_KEY != '' }}
     steps:
       - name: Resolve tag
@@ -85,10 +87,20 @@ jobs:
           VERSION: ${{ steps.ver.outputs.version }}
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
-          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
-          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          TESTSEAM_USERNAME: ${{ secrets.CENTRAL_TESTSEAM_USERNAME }}
+          TESTSEAM_PASSWORD: ${{ secrets.CENTRAL_TESTSEAM_PASSWORD }}
+          LEGACY_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          LEGACY_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
         run: |
-          # The maven-plugin resolves io.github.beltian.pjacoco:pjacoco-agent from mavenLocal.
+          if [ "${VERSION%%.*}" -ge 3 ]; then
+            export MAVEN_CENTRAL_USERNAME="$TESTSEAM_USERNAME" MAVEN_CENTRAL_PASSWORD="$TESTSEAM_PASSWORD"
+          else
+            export MAVEN_CENTRAL_USERNAME="$LEGACY_USERNAME" MAVEN_CENTRAL_PASSWORD="$LEGACY_PASSWORD"
+          fi
+          if [ -z "$MAVEN_CENTRAL_USERNAME" ] || [ -z "$MAVEN_CENTRAL_PASSWORD" ]; then
+            echo "::error::no Central token for the namespace of $VERSION (v3+: CENTRAL_TESTSEAM_*, v2.x: MAVEN_CENTRAL_*)"; exit 1
+          fi
+          # The maven-plugin resolves its agent (groupId per the tag's pom) from mavenLocal.
           ./gradlew --no-daemon "-PreleaseVersion=$VERSION" :agent:publishToMavenLocal
           printf '%s' "$SIGNING_KEY" | gpg --batch --import
           mkdir -p ~/.m2

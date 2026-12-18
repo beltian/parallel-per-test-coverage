@@ -8,7 +8,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg"></a>
   <img alt="Java" src="https://img.shields.io/badge/Java-8%2B-orange">
   <img alt="JaCoCo" src="https://img.shields.io/badge/JaCoCo-0.8.11%E2%80%930.8.13-brightgreen">
-  <a href="https://central.sonatype.com/artifact/io.github.beltian.pjacoco/pjacoco-agent"><img alt="Maven Central" src="https://img.shields.io/maven-central/v/io.github.beltian.pjacoco/pjacoco-agent"></a>
+  <a href="https://central.sonatype.com/artifact/dev.testseam.pjacoco/pjacoco-agent"><img alt="Maven Central" src="https://img.shields.io/maven-central/v/dev.testseam.pjacoco/pjacoco-agent"></a>
   <a href="README.en.md"><img alt="Docs" src="https://img.shields.io/badge/Docs-KO%20%7C%20EN-green"></a>
 </p>
 
@@ -63,17 +63,37 @@ JaCoCo는 **per-test 분리를 위해 설계되지 않았습니다.** 런타임 
 
 ## 빠른 시작 (권장)
 
-> ⚠️ **v2.0.0 BREAKING — 좌표(groupId) 변경:** `io.pjacoco:*` → **`io.github.beltian.pjacoco:*`**,
-> Gradle 플러그인 id `io.pjacoco.gradle` → **`io.github.beltian.pjacoco`**. Maven Central의 네임스페이스
-> 검증 요건에 따른 변경입니다. **≤1.4.1 아티팩트는 구좌표(`io.pjacoco`)** 그대로이며 GitHub Release
-> 자산/로컬 설치로만 소비됩니다. Java 패키지명(`io.pjacoco.*`), artifactId, 에이전트 옵션·시스템
-> 프로퍼티(`pjacoco.*`)는 **변경 없음** — 빌드 스크립트의 좌표·플러그인 id만 바꾸면 됩니다.
+<a id="migrating-from-2x"></a>
+### 2.x에서 옮겨오기 (v3.0.0 좌표 변경)
 
-> ✅ **Maven Central 공개 완료 (v2.0.0+):** `io.github.beltian.pjacoco:*` 좌표(agent·testkit 4종·
+> ⚠️ **v3.0.0 BREAKING — 좌표(groupId) 변경:** `io.github.beltian.pjacoco:*` → **`dev.testseam.pjacoco:*`**,
+> Gradle 플러그인 id `io.github.beltian.pjacoco` → **`dev.testseam.pjacoco`**. 저장소가
+> [testseam](https://github.com/testseam) 조직으로 옮겨지면서 우산 이름 testseam으로 좌표를 맞췄습니다.
+> artifactId, Java 패키지명(`io.pjacoco.*`), 에이전트 옵션·시스템 프로퍼티(`pjacoco.*`)는 **변경 없음** —
+> 빌드 스크립트의 groupId와 플러그인 id만 바꾸면 됩니다.
+>
+> | 무엇 | 2.x | 3.x |
+> |---|---|---|
+> | Maven groupId (agent·testkit 4종·maven-plugin) | `io.github.beltian.pjacoco` | `dev.testseam.pjacoco` |
+> | Gradle 플러그인 id | `io.github.beltian.pjacoco` | `dev.testseam.pjacoco` |
+> | Maven `pluginGroups`(접두사 `pjacoco:` 사용 시) | `io.github.beltian.pjacoco` | `dev.testseam.pjacoco` |
+>
+> - **Maven 의존성·Maven 플러그인:** 옛 좌표에 3.x 버전으로 올리면 relocation POM이 새 좌표로 넘겨 줍니다
+>   (Maven·Gradle 모두 따라감, 빌드 로그에 relocation 경고). 경고를 없애려면 groupId를 바꾸세요.
+> - **Gradle 플러그인 id:** Plugin Portal에는 id 이전 기능이 없어 옛 id는 **2.1.0이 마지막**입니다.
+>   `plugins { id("dev.testseam.pjacoco") version "3.0.0" }`로 바꿔야 3.x를 받습니다.
+> - 같은 빌드에 옛 좌표 2.x와 새 좌표 3.x가 함께 들어오면 groupId가 달라 충돌로 잡히지 않고 클래스가
+>   두 번 실립니다. 모두 새 좌표로 맞추세요.
+>
+> 이력: v2.0.0에서 `io.pjacoco:*` → `io.github.beltian.pjacoco:*`(플러그인 id `io.pjacoco.gradle` →
+> `io.github.beltian.pjacoco`)로 한 번 바뀌었습니다. ≤1.4.1은 `io.pjacoco`, 2.x는 `io.github.beltian.pjacoco`
+> 좌표로 남아 있습니다.
+
+> ✅ **Maven Central 공개 완료 (v3.0.0+, 2.x는 옛 좌표):** `dev.testseam.pjacoco:*` 좌표(agent·testkit 4종·
 > maven-plugin)는 Maven Central에서 바로 resolve됩니다 — **Maven 사용자는 아래 예시를 그대로 복사해
 > 쓰면 됩니다.** 별도 저장소 설정 불필요.
 >
-> ✅ **Gradle Plugin Portal 공개 완료:** `plugins { id("io.github.beltian.pjacoco") version "2.1.0" }`
+> ✅ **Gradle Plugin Portal 공개 완료:** `plugins { id("dev.testseam.pjacoco") version "3.0.0" }`
 > 가 Portal에서 바로 resolve됩니다 — 별도 설정 없이 아래 예시를 그대로 사용하세요.
 >
 > (소스 전체를 로컬 설치하려면 `./scripts/install-local.sh` — agent·testkit·플러그인 2종을 한 번에 설치)
@@ -84,11 +104,11 @@ JaCoCo는 **per-test 분리를 위해 설계되지 않았습니다.** 런타임 
 >
 > ```bash
 > # v1.4.1+ jar에는 POM이 내장돼 있어 GAV 지정 없이 설치됩니다. 순서: agent 먼저(플러그인·킷이 참조).
-> mvn install:install-file -Dfile=pjacoco-agent-2.1.0.jar \
->   -DgroupId=io.github.beltian.pjacoco -DartifactId=pjacoco-agent -Dversion=2.1.0 -Dpackaging=jar   # agent는 shaded jar라 GAV 지정
-> mvn install:install-file -Dfile=pjacoco-testkit-2.1.0.jar            # POM 내장
-> mvn install:install-file -Dfile=pjacoco-testkit-junit5-2.1.0.jar     # POM 내장 (testkit-core를 transitive로 끌어옴)
-> mvn install:install-file -Dfile=pjacoco-maven-plugin-2.1.0.jar       # POM 내장
+> mvn install:install-file -Dfile=pjacoco-agent-3.0.0.jar \
+>   -DgroupId=dev.testseam.pjacoco -DartifactId=pjacoco-agent -Dversion=3.0.0 -Dpackaging=jar   # agent는 shaded jar라 GAV 지정
+> mvn install:install-file -Dfile=pjacoco-testkit-3.0.0.jar            # POM 내장
+> mvn install:install-file -Dfile=pjacoco-testkit-junit5-3.0.0.jar     # POM 내장 (testkit-core를 transitive로 끌어옴)
+> mvn install:install-file -Dfile=pjacoco-maven-plugin-3.0.0.jar       # POM 내장
 > ```
 > ≤1.4.0 릴리스 jar에는 testkit POM이 없어 stub POM으로 설치되며, 그 경우 `pjacoco-testkit`(core)를
 > 의존성에 **직접** 추가해야 합니다.
@@ -103,15 +123,15 @@ JaCoCo는 **per-test 분리를 위해 설계되지 않았습니다.** 런타임 
 **Gradle** (`build.gradle.kts`):
 
 ```kotlin
-plugins { id("io.github.beltian.pjacoco") version "2.1.0" }
+plugins { id("dev.testseam.pjacoco") version "3.0.0" }
 
 pjacoco {
     includes.set(listOf("com.example.*"))
     attachTo.set(listOf("integrationTest"))   // 이 테스트 태스크 JVM에 에이전트 + control-url 자동 주입
 }
 dependencies {
-    testImplementation("io.github.beltian.pjacoco:pjacoco-testkit-junit5:2.1.0")
-    testImplementation("io.github.beltian.pjacoco:pjacoco-testkit-restassured:2.1.0")
+    testImplementation("dev.testseam.pjacoco:pjacoco-testkit-junit5:3.0.0")
+    testImplementation("dev.testseam.pjacoco:pjacoco-testkit-restassured:3.0.0")
 }
 ```
 
@@ -125,13 +145,13 @@ class OwnerBlackBoxIT {
 
 > 별도 프로세스 서버라면 `attachTo`는 테스트 태스크에 두고(테스트킷이 control-url 을 받음), 서버 기동
 > 명령에는 노출된 `pjacoco.agentJvmArg` 프로퍼티를 한 줄 추가하면 됩니다. JUnit 4는
-> `io.github.beltian.pjacoco:pjacoco-testkit-junit4`의 `@Rule PjacocoRule`을 쓰세요.
+> `dev.testseam.pjacoco:pjacoco-testkit-junit4`의 `@Rule PjacocoRule`을 쓰세요.
 
 **Maven** (`pom.xml`): `prepare-agent`가 `pjacoco.argLine`을 세팅하고 surefire가 이를 참조합니다.
 
 ```xml
 <plugin>
-  <groupId>io.github.beltian.pjacoco</groupId><artifactId>pjacoco-maven-plugin</artifactId><version>2.1.0</version>
+  <groupId>dev.testseam.pjacoco</groupId><artifactId>pjacoco-maven-plugin</artifactId><version>3.0.0</version>
   <executions><execution><goals><goal>prepare-agent</goal></goals></execution></executions>
   <configuration><includes><include>com.example.*</include></includes></configuration>
 </plugin>
@@ -141,8 +161,8 @@ class OwnerBlackBoxIT {
 </plugin>
 ```
 
-> 아티팩트 이름: 에이전트 `io.github.beltian.pjacoco:pjacoco-agent`, 테스트킷 `io.github.beltian.pjacoco:pjacoco-testkit[-junit5|-junit4|-restassured]`,
-> Gradle 플러그인 id `io.github.beltian.pjacoco`, Maven 플러그인 `io.github.beltian.pjacoco:pjacoco-maven-plugin`. 전부
+> 아티팩트 이름: 에이전트 `dev.testseam.pjacoco:pjacoco-agent`, 테스트킷 `dev.testseam.pjacoco:pjacoco-testkit[-junit5|-junit4|-restassured]`,
+> Gradle 플러그인 id `dev.testseam.pjacoco`, Maven 플러그인 `dev.testseam.pjacoco:pjacoco-maven-plugin`. 전부
 > Maven Central과 Gradle Plugin Portal에서 바로 받아집니다(로컬 설치 불필요) — 배포 절차·검증은
 > [`docs/PUBLISHING.md`](docs/PUBLISHING.md) 참고.
 
@@ -155,7 +175,7 @@ class OwnerBlackBoxIT {
 **전제 조건(이 경로):** 테스트 클래스패스에 JUnit 5(Jupiter) 또는 JUnit 4; 실행에 JDK 8+; 소스에서
 직접 빌드하려면 JDK 17+.
 
-**권장: 플러그인 + 테스트킷.** `io.github.beltian.pjacoco` 플러그인과 `pjacoco-testkit-junit5` 의존성을 추가하면,
+**권장: 플러그인 + 테스트킷.** `dev.testseam.pjacoco` 플러그인과 `pjacoco-testkit-junit5` 의존성을 추가하면,
 JUnit 5 익스텐션이 스위트 전체에 자동 적용됩니다(애너테이션 불필요). Gradle 플러그인이 JUnit 5
 익스텐션 자동 등록(autodetection)을 켜 주므로 `@ExtendWith` 가 필요 없습니다 — Maven에서는
 `junit-platform.properties` 로 켜며, 아래 "Maven에서 JUnit 5 자동 등록" 에서 다룹니다. JUnit 4는
@@ -165,14 +185,14 @@ JUnit 5 익스텐션이 스위트 전체에 자동 적용됩니다(애너테이�
 > 로컬 설치 불필요.
 
 ```kotlin
-plugins { id("io.github.beltian.pjacoco") version "2.1.0" }
+plugins { id("dev.testseam.pjacoco") version "3.0.0" }
 
 pjacoco {
     attachTo.set(listOf("test"))          // 에이전트를 주입할 테스트 태스크 이름
     includes.set(listOf("com.example.*")) // 인-프로세스 경로는 control-url 불필요
 }
 dependencies {
-    testImplementation("io.github.beltian.pjacoco:pjacoco-testkit-junit5:2.1.0")   // JUnit 5 자동 적용
+    testImplementation("dev.testseam.pjacoco:pjacoco-testkit-junit5:3.0.0")   // JUnit 5 자동 적용
     // JUnit 4는 에이전트만으로 동작 — 의존성·@Rule 불필요
 }
 ```
@@ -356,7 +376,7 @@ java -cp <pjacoco-agent.jar> io.pjacoco.agent.output.TraceMergeMain \
 
 ```bash
 # 특정 버전 받기 (버전은 Releases 페이지에서 확인)
-wget https://github.com/testseam/pjacoco/releases/download/v2.1.0/pjacoco-agent-2.1.0.jar
+wget https://github.com/testseam/pjacoco/releases/download/v3.0.0/pjacoco-agent-3.0.0.jar
 # 또는 gh CLI로 최신 릴리스에서 받기
 gh release download --repo testseam/pjacoco --pattern 'pjacoco-agent-*.jar'
 # 또는 직접 빌드 (JDK 17+ 필요; 산출물은 Java 8 호환)
@@ -364,10 +384,10 @@ JAVA_HOME=<jdk17+> ./gradlew :agent:shadowJar    # → agent/build/libs/pjacoco-
 ```
 
 > ⚠️ **v1.3.0 BREAKING — agent jar 이름 변경:** `jacocoagent-parallel*.jar` → **`pjacoco-agent*.jar`**(=
-> Maven artifactId `io.github.beltian.pjacoco:pjacoco-agent`). **파일명이 아니라 좌표 `io.github.beltian.pjacoco:pjacoco-agent`로
+> Maven artifactId `dev.testseam.pjacoco:pjacoco-agent`). **파일명이 아니라 좌표 `dev.testseam.pjacoco:pjacoco-agent`로
 > 의존하세요** — 이름으로 `find`/다운로드하는 스크립트는 깨집니다. v1.3.0~v1.4.x 릴리스는 구이름
 > `jacocoagent-parallel-<ver>.jar` 를 **deprecated alias 자산**으로 함께 첨부했습니다(v2.0.0에서 제거 완료 —
-> 좌표 `io.github.beltian.pjacoco:pjacoco-agent`로 의존하세요).
+> 좌표 `dev.testseam.pjacoco:pjacoco-agent`로 의존하세요).
 
 대상 앱에 부착하고, 테스트 하니스에서 제어 엔드포인트를 호출합니다:
 
@@ -505,14 +525,15 @@ JAVA_HOME=<jdk17+> scripts/mutation-e2e.sh   # 뮤테이션 캠페인
 ## 프로젝트 구조 (Gradle 멀티모듈)
 
 ```
-agent/                  io.github.beltian.pjacoco:pjacoco-agent             # -javaagent (Bootstrap, ProbeInstrumentation,
-                                                             #   CoverageBridge, ControlEndpoint, inbound SPI …)
-testkit-core/           io.github.beltian.pjacoco:pjacoco-testkit           # 테스트킷 코어 (제어 API, 의존성 0, Java 8)
-testkit-junit5/         io.github.beltian.pjacoco:pjacoco-testkit-junit5    # PjacocoExtension
-testkit-junit4/         io.github.beltian.pjacoco:pjacoco-testkit-junit4    # PjacocoRule
-testkit-restassured/    io.github.beltian.pjacoco:pjacoco-testkit-restassured  # baggage 필터
-gradle-plugin/          id "io.github.beltian.pjacoco"               # 에이전트 resolve + -javaagent 와이어링
-maven-plugin/           io.github.beltian.pjacoco:pjacoco-maven-plugin      # prepare-agent (Maven 빌드)
+agent/                  dev.testseam.pjacoco:pjacoco-agent                   # -javaagent (Bootstrap, ProbeInstrumentation,
+                                                                             #   CoverageBridge, ControlEndpoint, inbound SPI …)
+testkit-core/           dev.testseam.pjacoco:pjacoco-testkit                 # 테스트킷 코어 (제어 API, 의존성 0, Java 8)
+testkit-junit5/         dev.testseam.pjacoco:pjacoco-testkit-junit5          # PjacocoExtension
+testkit-junit4/         dev.testseam.pjacoco:pjacoco-testkit-junit4          # PjacocoRule
+testkit-restassured/    dev.testseam.pjacoco:pjacoco-testkit-restassured     # baggage 필터
+gradle-plugin/          id "dev.testseam.pjacoco"                            # 에이전트 resolve + -javaagent 와이어링
+maven-plugin/           dev.testseam.pjacoco:pjacoco-maven-plugin            # prepare-agent (Maven 빌드)
+legacy-relocation/      io.github.beltian.pjacoco:* (POM only)               # 옛 좌표 io.github.beltian.pjacoco → 새 좌표 relocation POM
 samples/                gradle-sample · maven-sample         # 바로 돌려보는 엔드투엔드 예제
 spike/                  # M4 계측 메커니즘 검증 PoC (독립 빌드)
 scripts/mutation-e2e.sh # 뮤테이션 캠페인 하니스
@@ -574,7 +595,7 @@ TTL 축출, JMX, 백엔드 업로드.
 
 프로젝트 자체 코드는 [MIT](LICENSE) © 2026 baekchangjoon.
 
-> **배포 에이전트 jar 고지**: `-javaagent` jar(`io.github.beltian.pjacoco:pjacoco-agent`)에는 **JaCoCo core(EPL-2.0)** 와
+> **배포 에이전트 jar 고지**: `-javaagent` jar(`dev.testseam.pjacoco:pjacoco-agent`)에는 **JaCoCo core(EPL-2.0)** 와
 > **Byte Buddy(Apache-2.0)** 가 `io.pjacoco.shaded.*` 로 relocate되어 임베드됩니다. 각 컴포넌트는 자신의
 > 라이선스로 유지되며(MIT로 재라이선스되지 않음), jar 내부에 원 고지(`about.html`·`META-INF/NOTICE` 등)가
 > 보존됩니다. 전체 내역은 [`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md) 참고. (Datadog `dd-trace-java`는

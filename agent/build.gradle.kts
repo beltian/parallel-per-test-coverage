@@ -40,7 +40,7 @@ tasks.test {
 
 tasks.shadowJar {
     archiveFileName.set("pjacoco-agent.jar")
-    archiveClassifier.set("")   // publish as the primary io.github.beltian.pjacoco:pjacoco-agent jar (no "all" classifier)
+    archiveClassifier.set("")   // publish as the primary dev.testseam.pjacoco:pjacoco-agent jar (no "all" classifier)
     // Self-contained agent (spec §3): relocate the embedded jacoco-core + byte-buddy so the agent
     // cannot clash with the same libraries on the target app's classpath. The jacoco-internal hook
     // matchers use suffix matching (nameEndsWith) so they resolve the relocated classes here AND the
@@ -287,7 +287,7 @@ tasks.named<org.gradle.testing.jacoco.tasks.JacocoReport>("jacocoTestReport") {
 }
 
 // ---- publishing: the agent is published as its SHADED jar (relocated jacoco-core + byte-buddy) so
-// consumers/plugins resolving io.github.beltian.pjacoco:pjacoco-agent get the self-contained -javaagent, not the
+// consumers/plugins resolving dev.testseam.pjacoco:pjacoco-agent get the self-contained -javaagent, not the
 // unshaded jar. (Maven Central metadata/signing is layered on in the publishing phase.)
 // Central validation requires -sources and -javadoc companions for every jar; ours cover the
 // agent's OWN sources (the shaded jacoco/byte-buddy internals keep their upstream sources).

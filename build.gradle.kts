@@ -2,9 +2,9 @@
 // gradle-plugin + maven-plugin + samples. Shared coordinates/version live here so every module
 // releases in lockstep under one SemVer.
 allprojects {
-    group = "io.github.beltian.pjacoco"   // NOT org.jacoco — that namespace belongs to the JaCoCo project
+    group = "dev.testseam.pjacoco"   // NOT org.jacoco — that namespace belongs to the JaCoCo project
     // Overridable so the release workflow can stamp the published version: -PreleaseVersion=x.y.z
-    version = providers.gradleProperty("releaseVersion").getOrElse("2.1.0")
+    version = providers.gradleProperty("releaseVersion").getOrElse("3.0.0")
 
     // Library javadoc contains code examples with annotations (e.g. @ExtendWith) that doclint
     // misreads as tags; don't fail the publishable javadoc jars on lint.
@@ -57,7 +57,7 @@ allprojects {
                     }
                     developers {
                         developer {
-                            id.set("beltian")
+                            id.set("baekchangjoon")
                             name.set("Changjoon Baek")
                         }
                     }
@@ -158,4 +158,15 @@ tasks.register<Zip>("centralBundle") {
     from(layout.buildDirectory.dir("staging-deploy"))
     destinationDirectory.set(layout.buildDirectory)
     archiveFileName.set("central-bundle.zip")
+}
+
+// Legacy-coordinate relocation bundle (io.github.beltian.pjacoco -> dev.testseam.pjacoco, see
+// legacy-relocation/build.gradle.kts). Separate from centralBundle because io.github.beltian is verified
+// in a different Central Portal account; release.yml uploads it with that account's token.
+tasks.register<Zip>("legacyRelocationBundle") {
+    group = "publishing"
+    description = "Zips the legacy-staging-deploy tree (relocation POMs) into a Central Portal bundle."
+    from(layout.buildDirectory.dir("legacy-staging-deploy"))
+    destinationDirectory.set(layout.buildDirectory)
+    archiveFileName.set("legacy-relocation-bundle.zip")
 }

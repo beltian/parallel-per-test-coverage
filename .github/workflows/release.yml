@@ -32,7 +32,11 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # secrets are not readable in step `if:` expressions — surface presence as booleans here.
-      HAS_CENTRAL_CREDS: ${{ secrets.MAVEN_CENTRAL_USERNAME != '' && secrets.SIGNING_KEY != '' }}
+      # Two Central Portal accounts since v3.0.0:
+      #   CENTRAL_TESTSEAM_*  -> namespace dev.testseam (the current coordinates)
+      #   MAVEN_CENTRAL_*     -> namespace io.github.beltian (pre-v3 coordinates; relocation POMs only)
+      HAS_CENTRAL_CREDS: ${{ secrets.CENTRAL_TESTSEAM_USERNAME != '' && secrets.CENTRAL_TESTSEAM_PASSWORD != '' && secrets.SIGNING_KEY != '' }}
+      HAS_LEGACY_CREDS: ${{ secrets.MAVEN_CENTRAL_USERNAME != '' && secrets.MAVEN_CENTRAL_PASSWORD != '' && secrets.SIGNING_KEY != '' }}
       HAS_PORTAL_CREDS: ${{ secrets.GRADLE_PUBLISH_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
@@ -71,6 +75,15 @@ jobs:
           echo "tag=v$VERSION"   >> "$GITHUB_OUTPUT"
           echo "Releasing version $VERSION (tag v$VERSION)"
 
+      # v3 transition guard: the legacy (io.github.beltian) token being present while the dev.testseam
+      # token is missing means the v3 secrets were never set up. Without this check the run would tag and
+      # create the GitHub Release, then silently skip every Central step (absent secrets -> skipped).
+      - name: Fail if the dev.testseam Central token is missing
+        if: ${{ env.HAS_LEGACY_CREDS == 'true' && env.HAS_CENTRAL_CREDS != 'true' }}
+        run: |
+          echo "::error::CENTRAL_TESTSEAM_USERNAME/CENTRAL_TESTSEAM_PASSWORD are not set. Since v3.0.0 the libraries publish under dev.testseam (a separate Central account); add that account's user token as these secrets before releasing. See docs/PUBLISHING.md."
+          exit 1
+
       - name: Fail if tag already exists
         env:
           TAG: ${{ steps.ver.outputs.tag }}
@@ -105,7 +118,7 @@ jobs:
             :agent:publishToMavenLocal \
             :testkit-core:publishToMavenLocal :testkit-junit5:publishToMavenLocal \
             :testkit-junit4:publishToMavenLocal :testkit-restassured:publishToMavenLocal
-          # Maven plugin jar (resolves io.github.beltian.pjacoco:pjacoco-agent:$VERSION from the mavenLocal step above).
+          # Maven plugin jar (resolves dev.testseam.pjacoco:pjacoco-agent:$VERSION from the mavenLocal step above).
           mvn -B -ntp -f maven-plugin/pom.xml -DskipTests "-Dpjacoco.agent.version=$VERSION" package
 
       - name: Stage versioned artifacts
@@ -113,9 +126,9 @@ jobs:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
           mkdir -p dist
-          # mavenLocal path follows the groupId (io.github.beltian.pjacoco since v2.0.0).
-          M2="$HOME/.m2/repository/io/github/beltian/pjacoco"
-          # Agent shaded jar (the build output is the same artifact published as io.github.beltian.pjacoco:pjacoco-agent).
+          # mavenLocal path follows the groupId (dev.testseam.pjacoco since v3.0.0; io.github.beltian.pjacoco in v2.x).
+          M2="$HOME/.m2/repository/dev/testseam/pjacoco"
+          # Agent shaded jar (the build output is the same artifact published as dev.testseam.pjacoco:pjacoco-agent).
           cp "agent/build/libs/pjacoco-agent.jar" "dist/pjacoco-agent-${VERSION}.jar"
           # Testkit jars from mavenLocal (artifactId-named).
           for a in pjacoco-testkit pjacoco-testkit-junit5 pjacoco-testkit-junit4 pjacoco-testkit-restassured; do
@@ -125,7 +138,7 @@ jobs:
           cp "maven-plugin/target/pjacoco-maven-plugin-${VERSION}.jar" "dist/pjacoco-maven-plugin-${VERSION}.jar"
           # The deprecated jacocoagent-parallel alias (renamed in v1.3.0) was removed in v2.0.0 as
           # documented in docs/RELEASING.md ("remove after v1.4.x") — depend on the coordinate
-          # io.github.beltian.pjacoco:pjacoco-agent, not a filename.
+          # dev.testseam.pjacoco:pjacoco-agent, not a filename.
           # Checksums for every staged jar.
           ( cd dist && for j in *.jar; do sha256sum "$j" > "$j.sha256"; done )
           echo "Staged artifacts:"; ls -1 dist
@@ -171,8 +184,9 @@ jobs:
           VERSION: ${{ steps.ver.outputs.version }}
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
-          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
-          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          # dev.testseam account (the shell below keeps the generic variable names).
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.CENTRAL_TESTSEAM_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.CENTRAL_TESTSEAM_PASSWORD }}
         run: |
           # agent + 4 testkits only — the Gradle plugin ships via the Plugin Portal instead.
           ./gradlew --no-daemon "-PreleaseVersion=$VERSION" \
@@ -202,8 +216,9 @@ jobs:
           VERSION: ${{ steps.ver.outputs.version }}
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
-          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
-          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          # dev.testseam account (the shell below keeps the generic variable names).
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.CENTRAL_TESTSEAM_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.CENTRAL_TESTSEAM_PASSWORD }}
         run: |
           printf '%s' "$SIGNING_KEY" | gpg --batch --import
           mkdir -p ~/.m2
@@ -221,6 +236,38 @@ jobs:
           # The agent 2.x is already in mavenLocal from the build step above.
           mvn -B -ntp -f maven-plugin/pom.xml -Pcentral -DskipTests \
             "-Dpjacoco.agent.version=$VERSION" "-Dgpg.passphrase=$SIGNING_PASSWORD" deploy
+
+      # Old coordinates -> new: POM-only relocation artifacts under io.github.beltian.pjacoco at this
+      # version (legacy-relocation module), uploaded with the io.github.beltian account's token. Runs only
+      # when the new coordinates were uploaded in this run too. Publish order in the Portal UI: click
+      # Publish on the pjacoco-$VERSION deployments FIRST, then on pjacoco-relocation-$VERSION.
+      - name: Publish relocation POMs for the old coordinates
+        if: ${{ env.HAS_CENTRAL_CREDS == 'true' && env.HAS_LEGACY_CREDS == 'true' }}
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          LEGACY_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          LEGACY_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+        run: |
+          ./gradlew --no-daemon "-PreleaseVersion=$VERSION" \
+            :legacy-relocation:check \
+            :legacy-relocation:publishAllPublicationsToLegacyStagingRepository \
+            legacyRelocationBundle
+          poms="$(find build/legacy-staging-deploy -name '*.pom' | wc -l | tr -d ' ')"
+          test "$poms" -eq 6 || { echo "::error::expected 6 relocation POMs, found $poms"; exit 1; }
+          asc_missing="$(find build/legacy-staging-deploy -name '*.pom' | while read -r p; do
+            [ -f "$p.asc" ] || echo "$p"
+          done)"
+          if [ -n "$asc_missing" ]; then
+            echo "::error::unsigned relocation POMs (SIGNING_KEY not applied?):"; echo "$asc_missing"; exit 1
+          fi
+          TOKEN="$(printf '%s:%s' "$LEGACY_CENTRAL_USERNAME" "$LEGACY_CENTRAL_PASSWORD" | base64 | tr -d '\n')"
+          curl -sSf -X POST \
+            -H "Authorization: Bearer $TOKEN" \
+            -F "bundle=@build/legacy-relocation-bundle.zip" \
+            "https://central.sonatype.com/api/v1/publisher/upload?publishingType=USER_MANAGED&name=pjacoco-relocation-$VERSION"
+          echo "Relocation bundle uploaded (USER_MANAGED, io.github.beltian account) — publish it AFTER the dev.testseam deployments."
 
       - name: Publish Gradle plugin to the Plugin Portal
         if: ${{ env.HAS_PORTAL_CREDS == 'true' }}

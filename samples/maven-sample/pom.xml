@@ -14,12 +14,12 @@
   <properties>
     <maven.compiler.release>11</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <pjacoco.version>2.1.0</pjacoco.version>
+    <pjacoco.version>3.0.0</pjacoco.version>
   </properties>
 
   <dependencies>
     <dependency>
-      <groupId>io.github.beltian.pjacoco</groupId>
+      <groupId>dev.testseam.pjacoco</groupId>
       <artifactId>pjacoco-testkit</artifactId>
       <version>${pjacoco.version}</version>
       <scope>test</scope>
@@ -53,7 +53,7 @@
   <build>
     <plugins>
       <plugin>
-        <groupId>io.github.beltian.pjacoco</groupId>
+        <groupId>dev.testseam.pjacoco</groupId>
         <artifactId>pjacoco-maven-plugin</artifactId>
         <version>${pjacoco.version}</version>
         <executions>
