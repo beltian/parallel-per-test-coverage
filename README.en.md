@@ -351,6 +351,9 @@ can reach it can start/stop/flush collection (be especially careful on shared CI
 | `aggregate` | write the whole-run aggregate `.exec` at shutdown | `true` |
 | `aggregateFile` | aggregate file name or absolute path. A **`%p` (JVM PID) placeholder** in the name (`aggregate-%p.exec`) namespaces the dump per JVM, so a multi-module reactor where each module forks its own test JVM into the same directory won't overwrite each other (merge afterwards with `jacococli merge`). | `aggregate.exec` |
 | `junit4Auto` | let the agent handle JUnit 4 in-process tests automatically | `true` |
+| `excludeGenerated` | exclude Spring CGLIB (`$$SpringCGLIB$$`, `$$EnhancerBySpringCGLIB$$`, `$$FastClassBySpringCGLIB$$`, `$$EnhancerByCGLIB$$`) and Hibernate (`$HibernateProxy$`) generated proxies from instrumentation. **Merged** with your `excludes` (`excludes=a*` → `a*:<generated patterns>`); the original classes are still instrumented. Removes class ids no report can match. `false` restores the old behaviour. | `true` |
+| `unattributedExec` | keep probes that reached no test in diagnostic execs instead of only counting them: `_startup.exec` (before any test store existed), `_unattributed.exec` (between tests, 0 active), `_ambiguous.exec` (2+ active), `_single-active.exec` (1 active but no thread context — still counted in that test's `droppedProbes`). Written at shutdown. Together with the per-test execs they add up to the whole-run aggregate. | `false` |
+| `testKeyHeader` | use this header's value as the testId (wins over the trace id). Read from HTTP request headers and from message consumers — JMS `MessageListener` (javax/jakarta), Spring JMS `SessionAwareMessageListener`, Spring Kafka record listeners, Spring AMQP `MessageListener`/`ChannelAwareMessageListener` (Kafka header / JMS property / AMQP header). The context is pinned for the listener call (a tracer scope can't replace it) and restored afterwards. Keys follow the normal registry contract (strict: only `start`ed testIds; `autoRegister=true` creates them). Kafka batch listeners are not covered yet. | — (off) |
 | `commitSha` | written to the manifest header (or env `PJACOCO_COMMIT`) | — |
 
 ## Output
@@ -358,7 +361,9 @@ can reach it can start/stop/flush collection (be especially careful on shared CI
 ```
 coverage/
   T1.exec        # vanilla JaCoCo format (jacococli/Sonar/TIA as-is)
-  T1.json        # sidecar: testId, result, classCount, retryCount, shardId, status, durationMs, incompleteAttribution/droppedProbes/attribution (on loss), …
+  T1.json        # sidecar: testId, result, classCount, retryCount, shardId, status, durationMs, incompleteAttribution/droppedProbes/attribution (on loss),
+                 #   flushCount, generation, keySource (control/header/otel/brave/baggage…), firstProbeAtMillis, lastProbeAtMillis, …
+  _startup.exec … # only with unattributedExec=true: diagnostic execs for probes no test received
   manifest.json  # global header: schemaVersion, jacocoVersion, commitSha, precision (once, at premain)
 ```
 
