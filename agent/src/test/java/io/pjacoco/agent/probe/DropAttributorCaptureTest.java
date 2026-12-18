@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import io.pjacoco.agent.AgentOptions;
 import io.pjacoco.agent.observability.AgentLog;
 import io.pjacoco.agent.observability.Metrics;
+import io.pjacoco.agent.output.AggregateWriter;
 import io.pjacoco.agent.output.ExecWriter;
 import io.pjacoco.agent.store.TestStore;
 import io.pjacoco.agent.store.TestStoreRegistry;
@@ -55,11 +56,32 @@ class DropAttributorCaptureTest {
         assertEquals(2, m.unattributedDrops.get());
 
         a.writeDiagnostics(new ExecWriter(), dir, 1L);
-        assertTrue(probes(dir.resolve("_startup.exec"), 11L)[0]);
-        assertTrue(probes(dir.resolve("_single-active.exec"), 11L)[1]);
-        assertTrue(probes(dir.resolve("_ambiguous.exec"), 11L)[2]);
-        assertTrue(probes(dir.resolve("_unattributed.exec"), 11L)[3]);
-        assertEquals(4, probes(dir.resolve("_startup.exec"), 11L).length, "probe array uses the class's real size");
+        Path d = dir.resolve("_diagnostics");
+        String jvm = "-" + AggregateWriter.pidToken() + ".exec";
+        assertTrue(probes(d.resolve("_startup" + jvm), 11L)[0]);
+        assertTrue(probes(d.resolve("_single-active" + jvm), 11L)[1]);
+        assertTrue(probes(d.resolve("_ambiguous" + jvm), 11L)[2]);
+        assertTrue(probes(d.resolve("_unattributed" + jvm), 11L)[3]);
+        assertEquals(4, probes(d.resolve("_startup" + jvm), 11L).length, "probe array uses the class's real size");
+        try (java.util.stream.Stream<Path> top = Files.list(dir)) {
+            assertTrue(top.noneMatch(p -> p.getFileName().toString().startsWith("_startup")),
+                    "nothing diagnostic in the test exec directory");
+        }
+    }
+
+    @Test
+    void aTestNamedLikeADiagnosticIsNotOverwritten(@TempDir Path dir) throws Exception {
+        TestStoreRegistry reg = reg(dir);
+        DropAttributor a = new DropAttributor(reg, new Metrics(), true);
+        CoverageBridge.setTotalProbeCount(A, 4);
+        reg.start("_startup", null, null);                // a user test that happens to use the name
+        reg.active("_startup").record(11L, A, 3, 4);
+        reg.stop("_startup", "passed");
+        a.attribute(WarmupTarget.class, 11L, 0);         // between tests -> diagnostic
+        a.writeDiagnostics(new ExecWriter(), dir, 1L);
+        boolean[] mine = probes(dir.resolve("_startup.exec"), 11L);
+        assertTrue(mine[3]);
+        assertFalse(mine[0], "the diagnostic exec went to _diagnostics/, not over the test's exec");
     }
 
     @Test
@@ -72,7 +94,7 @@ class DropAttributorCaptureTest {
         a.attribute(WarmupTarget.class, 11L, 0);
         assertEquals(1, m.unattributedDrops.get());
         a.writeDiagnostics(new ExecWriter(), dir, 1L);
-        assertFalse(Files.exists(dir.resolve("_startup.exec")));
+        assertFalse(Files.exists(dir.resolve("_diagnostics")));
         assertEquals(0, a.diagnosticStore(DropAttributor.STARTUP).classCount());
     }
 
@@ -83,6 +105,7 @@ class DropAttributorCaptureTest {
         a.attribute(WarmupTarget.class, 11L, 0);
         assertFalse(reg.hasActive());
         assertNull(reg.peek(DropAttributor.STARTUP));
+        assertNull(reg.peek(a.diagnosticStore(DropAttributor.STARTUP).testId()));
     }
 
     @Test
@@ -113,6 +136,9 @@ class DropAttributorCaptureTest {
     @Test
     void diagnosticExecNamesAreRecognised() {
         assertTrue(DropAttributor.isDiagnosticExec("_unattributed.exec"));
+        assertTrue(DropAttributor.isDiagnosticExec("_unattributed-12345.exec"));
+        assertTrue(DropAttributor.isDiagnosticExec("_single-active-12345.exec"));
+        assertFalse(DropAttributor.isDiagnosticExec("_unattributed-.exec"));
         assertFalse(DropAttributor.isDiagnosticExec("_unattributed.json"));
         assertFalse(DropAttributor.isDiagnosticExec("my_test.exec"));
     }

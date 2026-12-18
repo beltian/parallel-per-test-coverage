@@ -42,6 +42,9 @@ public final class Metrics {
      *  one test (CLS-REQ-005, revised): a context-less drop can't be blamed on one of several parallel tests
      *  without trace context, so it is counted globally here instead of per-test over-flagging. */
     public final AtomicLong ambiguousDrops = new AtomicLong();
+    /** Externally supplied test keys (testKeyHeader / baggage) refused because they are not a plain
+     *  file name (path separator, {@code ..}, control character). */
+    public final AtomicLong unsafeTestKeys = new AtomicLong();
 
     public String summary() {
         // No "[pjacoco]" here — AgentLog.info prepends it (embedding it too printed the doubled
@@ -62,6 +65,7 @@ public final class Metrics {
                 + " missingTestIdInbound=" + missingTestIdInbound.get()
                 + " droppedNoContext=" + droppedNoContext.get()
                 + " unattributedDrops=" + unattributedDrops.get()
-                + " ambiguousDrops=" + ambiguousDrops.get();
+                + " ambiguousDrops=" + ambiguousDrops.get()
+                + " unsafeTestKeys=" + unsafeTestKeys.get();
     }
 }

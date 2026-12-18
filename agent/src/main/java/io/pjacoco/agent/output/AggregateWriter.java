@@ -46,6 +46,9 @@ public final class AggregateWriter {
      *  Resolved once per JVM so the name is stable across calls. */
     static final String PID_TOKEN = computePidToken();
 
+    /** The per-JVM token (PID, or a unique fallback) also used to namespace other per-JVM files. */
+    public static String pidToken() { return PID_TOKEN; }
+
     private static String computePidToken() {
         try {
             String vmName = java.lang.management.ManagementFactory.getRuntimeMXBean().getName();

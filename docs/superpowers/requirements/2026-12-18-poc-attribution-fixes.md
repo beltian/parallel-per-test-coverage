@@ -26,3 +26,16 @@ v2.1.0(REQ-MM, PR #38) 위에 얹는 다음 사이클이며, REQ-MM-015의 "신�
 - #4 `lastProbeAtMillis`는 reaper tick/flush 시점 해상도(최선 노력). `firstProbeAtMillis`는 첫 신규 클래스 기록 시각.
 - #5 Kafka 배치 리스너, `@KafkaListener`가 아닌 순수 `KafkaConsumer.poll` 루프, 리액티브 컨슈머는 대상 아님.
   헤더 키는 strict 레지스트리에서 `start`된 testId만 받음(`autoRegister=true`로 완화).
+
+## 리뷰 반영 (PR #6)
+
+| 항목 | 변경 | 검증 |
+|---|---|---|
+| 손상된 기존 exec | 병합 대상 exec를 읽지 못하면 경고 후 이번 generation만으로 교체(쓰기를 실패시키지 않음). 기존 exec는 쓰기 전에 읽음 | `KeyContinuationTest#corrupt…`(되돌리면 실패) |
+| 파일 권한 | 임시 파일을 `CREATE_NEW`로 만들어 umask 권한을 따름(`createTempFile`의 0600 아님) | `ExecWriterSafetyTest`(POSIX에서 일반 쓰기 파일과 권한 비교) |
+| 경로 탈출 | 외부 키(헤더·baggage)는 `/`, `\`, `..`, 제어문자, 200자 초과면 거부하고 `unsafeTestKeys`로 집계. `ExecWriter`는 결과 경로가 출력 디렉터리 바로 아래 `<testId>.exec`가 아니면 쓰기를 거부 | `TestKeysTest`, `TestKeyHeaderTest`, `MessagingAdviceTest`, `ExecWriterSafetyTest` |
+| 거부된 헤더 키 | 헤더가 있는데 거부되면 trace id로 넘어가지 않고 차단 상태(PINNED, ACTIVE 없음)로 두어 tracer scope도 컨텍스트를 바꾸지 못함. 메시징은 호출 뒤 이전 컨텍스트로 복원 | `TestKeyHeaderTest`, `MessagingAdviceTest`, `MessagingWeaveIT` |
+| 진단 exec 충돌 | `_diagnostics/<이름>-<pid>.exec`로 작성해 같은 이름의 testId exec나 다른 JVM과 겹치지 않음 | `DropAttributorCaptureTest`, `PocAttributionForkedE2E` |
+| 이어받기 조건 | 디스크에 실제로 쓴 store만 이력에 남김(flush 0회로 끝난 store는 이어받지 않음) | `KeyContinuationTest` |
+| 사이드카 | generation>0이면 `classCount`·`recordedProbes`를 병합된 exec 기준으로 기록. 같은 testId의 세션 정보는 하나로 합침. `lastProbeAtMillis ≥ firstProbeAtMillis` 보장 | `KeyContinuationTest` |
+| 메시징 위빙 | 합성·bridge 메서드, JDK/JaCoCo/ASM 타입 제외, `onMessage`를 선언한 타입만 대상, 위빙 실패는 경고 후 계속. 리플렉션 조회는 클래스별 캐시. 2·3인자 리스너(Spring JMS Session, AMQP Channel, Kafka Acknowledging/Consumer) 픽스처 추가 | `MessagingAdviceTest`, `MessagingWeaveIT` |

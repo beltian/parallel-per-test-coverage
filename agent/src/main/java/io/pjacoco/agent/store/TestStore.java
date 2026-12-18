@@ -120,12 +120,14 @@ public final class TestStore {
     }
 
     /** Called by whoever observes the store with a clock (reaper tick, flush): if probes arrived
-     *  since the last observation, stamp {@code lastProbeAtMillis = now}. */
+     *  since the last observation, stamp {@code lastProbeAtMillis = now}. {@code firstProbeAtMillis} is
+     *  stamped from the wall clock on the hot path while {@code now} comes from the registry's clock;
+     *  the stamp never goes below the first probe, so the sidecar never reports last &lt; first. */
     public synchronized void observeActivity(long now) {
         long w = writes;
         if (w != lastObservedWrites) {
             lastObservedWrites = w;
-            lastProbeAtMillis = now;
+            lastProbeAtMillis = Math.max(now, firstProbeAtMillis);
         }
     }
 

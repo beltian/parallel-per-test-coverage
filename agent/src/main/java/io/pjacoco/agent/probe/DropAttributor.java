@@ -1,6 +1,7 @@
 package io.pjacoco.agent.probe;
 
 import io.pjacoco.agent.observability.Metrics;
+import io.pjacoco.agent.output.AggregateWriter;
 import io.pjacoco.agent.output.ExecWriter;
 import io.pjacoco.agent.store.TestStore;
 import io.pjacoco.agent.store.TestStoreRegistry;
@@ -22,13 +23,15 @@ import java.util.Collection;
  *
  * <p><b>Diagnostic execs (issue #2, {@code unattributedExec=true}).</b> The counters say <em>how many</em>
  * probes were lost, not <em>which</em>. With the option on, each dropped probe is also recorded into one
- * of four diagnostic stores, written at shutdown as vanilla jacoco execs a report can open:
+ * of four diagnostic stores, written at shutdown as vanilla jacoco execs a report can open, under
+ * {@code <outputDir>/_diagnostics/} and suffixed with the per-JVM token ({@code -<pid>}), so they can
+ * never collide with a test's own exec and several JVMs sharing one output directory keep their own:
  * <ul>
- *   <li>{@code _startup.exec} — no test store had existed yet (application start-up, warm-up);</li>
- *   <li>{@code _unattributed.exec} — tests had run, but none was active;</li>
- *   <li>{@code _ambiguous.exec} — two or more tests were active;</li>
- *   <li>{@code _single-active.exec} — exactly one test was active (the probe is counted in that test's
- *       {@code droppedProbes}, but its coverage is not added to that test's exec).</li>
+ *   <li>{@code _startup-<pid>.exec} — no test store had existed yet (application start-up, warm-up);</li>
+ *   <li>{@code _unattributed-<pid>.exec} — tests had run, but none was active;</li>
+ *   <li>{@code _ambiguous-<pid>.exec} — two or more tests were active;</li>
+ *   <li>{@code _single-active-<pid>.exec} — exactly one test was active (the probe is counted in that
+ *       test's {@code droppedProbes}, but its coverage is not added to that test's exec).</li>
  * </ul>
  * Together with the per-test execs these cover every probe that fired on an instrumented class: the
  * union equals the whole-run aggregate. The diagnostic stores are not registry stores, so they never
@@ -39,6 +42,8 @@ public final class DropAttributor {
     public static final String UNATTRIBUTED = "_unattributed";
     public static final String AMBIGUOUS = "_ambiguous";
     public static final String SINGLE_ACTIVE = "_single-active";
+    /** Sub-directory of the output directory that holds the diagnostic execs. */
+    public static final String DIAGNOSTICS_DIR = "_diagnostics";
 
     private final TestStoreRegistry registry;
     private final Metrics metrics;
@@ -58,10 +63,11 @@ public final class DropAttributor {
         this.metrics = metrics;
         this.captureProbes = captureProbes;
         long now = System.currentTimeMillis();
-        this.startup = new TestStore(STARTUP, now, null);
-        this.unattributed = new TestStore(UNATTRIBUTED, now, null);
-        this.ambiguous = new TestStore(AMBIGUOUS, now, null);
-        this.singleActive = new TestStore(SINGLE_ACTIVE, now, null);
+        String jvm = "-" + AggregateWriter.pidToken();
+        this.startup = new TestStore(STARTUP + jvm, now, null);
+        this.unattributed = new TestStore(UNATTRIBUTED + jvm, now, null);
+        this.ambiguous = new TestStore(AMBIGUOUS + jvm, now, null);
+        this.singleActive = new TestStore(SINGLE_ACTIVE + jvm, now, null);
     }
 
     /** Count-only attribution (kept for callers that have no probe identity). */
@@ -104,17 +110,27 @@ public final class DropAttributor {
         throw new IllegalArgumentException(name);
     }
 
-    /** Write each non-empty diagnostic store as {@code <name>.exec} (shutdown). No-op when capture is off. */
+    /** Write each non-empty diagnostic store as {@code <dir>/_diagnostics/<name>-<pid>.exec} (shutdown).
+     *  No-op when capture is off. */
     public void writeDiagnostics(ExecWriter writer, Path dir, long nowMillis) throws Exception {
         if (!captureProbes) return;
+        Path diagnostics = diagnosticsDir(dir);
         for (TestStore s : new TestStore[] {startup, unattributed, ambiguous, singleActive}) {
-            if (s.classCount() > 0) writer.writeExecFile(dir, s, nowMillis);
+            if (s.classCount() > 0) writer.writeExecFile(diagnostics, s, nowMillis);
         }
     }
 
-    /** True for the file names {@link #writeDiagnostics} produces (they are not tests). */
+    /** Where {@link #writeDiagnostics} puts the diagnostic execs for output directory {@code dir}. */
+    public static Path diagnosticsDir(Path dir) { return dir.resolve(DIAGNOSTICS_DIR); }
+
+    /** True for the file names {@link #writeDiagnostics} produces (they are not tests): the per-JVM
+     *  names and, for execs collected by hand from an older agent, the bare names. */
     public static boolean isDiagnosticExec(String fileName) {
-        return fileName.equals(STARTUP + ".exec") || fileName.equals(UNATTRIBUTED + ".exec")
-                || fileName.equals(AMBIGUOUS + ".exec") || fileName.equals(SINGLE_ACTIVE + ".exec");
+        for (String base : new String[] {STARTUP, UNATTRIBUTED, AMBIGUOUS, SINGLE_ACTIVE}) {
+            if (fileName.equals(base + ".exec")) return true;
+            if (fileName.startsWith(base + "-") && fileName.endsWith(".exec")
+                    && fileName.length() > base.length() + 1 + ".exec".length()) return true;
+        }
+        return false;
     }
 }

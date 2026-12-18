@@ -112,4 +112,76 @@ class TestKeyHeaderTest {
         ServletAdvice.activate(req);
         assertNull(CoverageContext.get());
     }
+
+    @Test
+    void refusedHeaderKeyBlocksTheTracerInsteadOfFallingThrough(@TempDir Path dir) {
+        // Review of PR #6: strict registry + traceKeyAutoCreate + an active tracer. The request names a
+        // test that was never started; before the fix it fell through and auto-created a trace exec.
+        TestStoreRegistry r = reg(dir, true);
+        Metrics m = new Metrics();
+        ServletAdvice.registry = r;
+        ServletAdvice.metrics = m;
+        ServletAdvice.testKeyHeader = "X-Test-Id";
+        ServletAdvice.traceSources = Collections.singletonList(fixedTrace("4bf92f3577b34da6a3ce929d0e0e4736"));
+        HttpServletRequest req = mock(HttpServletRequest.class);
+        when(req.getHeader("X-Test-Id")).thenReturn("NotStarted");
+        try {
+            ServletAdvice.activate(req);
+            assertNull(CoverageContext.get(), "no store for the refused key");
+            assertTrue(CoverageContext.isPinned(), "blocked: pinned with no store");
+            assertNull(r.peek("4bf92f3577b34da6a3ce929d0e0e4736"), "tracer path not taken");
+
+            // A tracer scope inside the request cannot open a trace store either, and its exit keeps the block.
+            TraceScopeBridge bridge = new TraceScopeBridge(r, new CoverageKeyResolver(Collections.<TestIdSource>emptyList()));
+            Object scope = new Object();
+            bridge.onScopeEnter("4bf92f3577b34da6a3ce929d0e0e4736", scope);
+            assertNull(CoverageContext.get());
+            assertNull(r.peek("4bf92f3577b34da6a3ce929d0e0e4736"));
+            bridge.onScopeExit(scope);
+            assertTrue(CoverageContext.isPinned());
+
+            ServletAdvice.deactivate();
+            assertFalse(CoverageContext.isPinned(), "the next request on this thread starts clean");
+        } finally {
+            ServletAdvice.metrics = null;
+        }
+    }
+
+    @Test
+    void pathLikeHeaderKeyIsRefusedEvenInLenientMode(@TempDir Path dir) {
+        TestStoreRegistry r = new TestStoreRegistry(dir, new ExecWriter(), new Metrics(), new AgentLog(),
+                /*lenient*/ true, 100, () -> 0L, true);
+        Metrics m = new Metrics();
+        ServletAdvice.registry = r;
+        ServletAdvice.metrics = m;
+        ServletAdvice.testKeyHeader = "X-Test-Id";
+        ServletAdvice.traceSources = Collections.singletonList(fixedTrace("abc"));
+        try {
+            for (String bad : new String[] {"../../etc/evil", "a/b", "a\\b", "..", "x\u0000y"}) {
+                HttpServletRequest req = mock(HttpServletRequest.class);
+                when(req.getHeader("X-Test-Id")).thenReturn(bad);
+                ServletAdvice.activate(req);
+                assertNull(CoverageContext.get(), bad);
+                assertNull(r.peek(bad), bad);
+                assertNull(r.peek("abc"), "blocked, not handed to the tracer: " + bad);
+                ServletAdvice.deactivate();
+            }
+            assertEquals(5, m.unsafeTestKeys.get());
+        } finally {
+            ServletAdvice.metrics = null;
+        }
+    }
+
+    @Test
+    void pathLikeBaggageKeyIsIgnored(@TempDir Path dir) {
+        TestStoreRegistry r = new TestStoreRegistry(dir, new ExecWriter(), new Metrics(), new AgentLog(),
+                /*lenient*/ true, 100, () -> 0L, false);
+        ServletAdvice.registry = r;
+        ServletAdvice.traceSources = Collections.<TestIdSource>emptyList();
+        HttpServletRequest req = mock(HttpServletRequest.class);
+        when(req.getHeader("test.id")).thenReturn("../outside");
+        ServletAdvice.activate(req);
+        assertNull(CoverageContext.get());
+        assertNull(r.peek("../outside"));
+    }
 }

@@ -95,4 +95,55 @@ public class MessagingAdviceTest {
         assertNull(CoverageContext.get());
         MessagingAdvice.deactivate(null);
     }
+
+    @Test
+    void refusedHeaderKeyBlocksTheConsumerTracerContextAndRestoresIt(@TempDir Path dir) {
+        // Review of PR #6: strict registry, the consumer thread already sits in a tracer (trace) store,
+        // and the message names a test that was never started. Its coverage must not go to the trace.
+        TestStoreRegistry r = new TestStoreRegistry(dir, new ExecWriter(), new Metrics(), new AgentLog(),
+                false, 100, () -> 0L, true);
+        MessagingAdvice.registry = r;
+        MessagingAdvice.testKeyHeader = "X-Test-Id";
+        TestStore trace = r.forCoverageKey("consumer-trace");
+        CoverageContext.set(trace);
+
+        Object[] saved = MessagingAdvice.activate(new Record().with("X-Test-Id", "NotStarted"));
+        assertNotNull(saved, "a refused key still changes the context, so exit must restore it");
+        assertNull(CoverageContext.get(), "not the consumer's trace store");
+        assertTrue(CoverageContext.isPinned(), "blocked against tracer scopes");
+        assertNull(r.peek("NotStarted"));
+
+        MessagingAdvice.deactivate(saved);
+        assertSame(trace, CoverageContext.get());
+        assertFalse(CoverageContext.isPinned());
+    }
+
+    @Test
+    void pathLikeHeaderKeyIsRefusedAndCounted(@TempDir Path dir) {
+        TestStoreRegistry r = new TestStoreRegistry(dir, new ExecWriter(), new Metrics(), new AgentLog(),
+                /*lenient*/ true, 100, () -> 0L, false);
+        Metrics m = new Metrics();
+        MessagingAdvice.registry = r;
+        MessagingAdvice.metrics = m;
+        MessagingAdvice.testKeyHeader = "X-Test-Id";
+        try {
+            Object[] saved = MessagingAdvice.activate(new Record().with("X-Test-Id", "../../tmp/evil"));
+            assertNull(CoverageContext.get());
+            assertNull(r.peek("../../tmp/evil"), "lenient mode does not create it either");
+            assertEquals(1, m.unsafeTestKeys.get());
+            MessagingAdvice.deactivate(saved);
+        } finally {
+            MessagingAdvice.metrics = null;
+        }
+    }
+
+    @Test
+    void methodLookupsAreCachedPerClass() {
+        java.lang.reflect.Method first = MessagingAdvice.find(JmsMessage.class, "getStringProperty", String.class);
+        assertNotNull(first);
+        assertSame(first, MessagingAdvice.find(JmsMessage.class, "getStringProperty", String.class),
+                "second lookup is served from the cache");
+        assertNull(MessagingAdvice.find(JmsMessage.class, "noSuchMethod"));
+        assertNull(MessagingAdvice.find(JmsMessage.class, "noSuchMethod"), "misses are cached too");
+    }
 }

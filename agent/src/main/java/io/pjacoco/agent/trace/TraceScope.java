@@ -22,8 +22,16 @@ final class TraceScope {
     /** The thread that called {@link TraceScopeBridge#enter(String)}. */
     final Thread ownerThread;
 
+    /** True when the scope left a pinned context untouched; its exit must leave it untouched too. */
+    final boolean pinnedNoop;
+
     TraceScope(TestStore previous, Thread ownerThread) {
+        this(previous, ownerThread, false);
+    }
+
+    TraceScope(TestStore previous, Thread ownerThread, boolean pinnedNoop) {
         this.previous = previous;
         this.ownerThread = ownerThread;
+        this.pinnedNoop = pinnedNoop;
     }
 }

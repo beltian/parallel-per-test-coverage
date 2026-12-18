@@ -112,8 +112,81 @@ class KeyContinuationTest {
         reg.forCoverageKey("T").record(7L, "com/x/A", 0, 1);
         idleUntilEvicted(reaper, clock);
         Files.write(dir.resolve("T.exec"), new byte[] {1, 2, 3});       // not an exec any more
-        reg.forCoverageKey("T").record(7L, "com/x/A", 0, 1);
+        TestStore second = reg.forCoverageKey("T");
+        assertEquals(1, second.generation(), "the merge path is the one under test");
+        second.record(9L, "com/x/B", 1, 2);
         idleUntilEvicted(reaper, clock);
-        assertTrue(Files.exists(dir.resolve("T.exec")));
+
+        // The corrupt file was replaced by a readable exec holding generation 1's coverage.
+        assertTrue(probes(dir.resolve("T.exec"), 9L)[1], "generation 1 coverage written");
+
+        // And the key keeps working: the next generation merges into the repaired file.
+        reg.forCoverageKey("T").record(9L, "com/x/B", 0, 2);
+        idleUntilEvicted(reaper, clock);
+        boolean[] b = probes(dir.resolve("T.exec"), 9L);
+        assertTrue(b[0] && b[1], "generation 2 merged into the replaced file");
+    }
+
+    @Test
+    void repeatedGenerationsKeepOneSessionAndTheSidecarDescribesTheMergedExec(@TempDir Path dir) throws Exception {
+        AtomicLong clock = new AtomicLong(0);
+        TestStoreRegistry reg = reg(dir, clock);
+        TraceStoreReaper reaper = new TraceStoreReaper(reg, clock::get, 30000, 10000);
+        reg.forCoverageKey("T").record(7L, "com/x/A", 0, 1);           // generation 0: class A
+        idleUntilEvicted(reaper, clock);
+        reg.forCoverageKey("T").record(9L, "com/x/B", 0, 1);           // generation 1: class B only
+        idleUntilEvicted(reaper, clock);
+        reg.forCoverageKey("T").record(11L, "com/x/C", 0, 1);          // generation 2: class C only
+        idleUntilEvicted(reaper, clock);
+
+        ExecFileLoader l = new ExecFileLoader();
+        l.load(dir.resolve("T.exec").toFile());
+        assertEquals(1, l.getSessionInfoStore().getInfos().size(), "one session per testId, not one per flush");
+        assertEquals(3, l.getExecutionDataStore().getContents().size());
+
+        String json = new String(Files.readAllBytes(dir.resolve("T.json")), StandardCharsets.UTF_8);
+        assertTrue(json.contains("\"classCount\":3"), "classCount describes the merged exec: " + json);
+    }
+
+    @Test
+    void lastProbeTimeNeverPrecedesTheFirst(@TempDir Path dir) throws Exception {
+        // The registry clock here is a fake at 0 while firstProbeAtMillis is wall-clock time.
+        AtomicLong clock = new AtomicLong(0);
+        TestStoreRegistry reg = reg(dir, clock);
+        TraceStoreReaper reaper = new TraceStoreReaper(reg, clock::get, 30000, 10000);
+        TestStore s = reg.forCoverageKey("K");
+        s.record(7L, "com/x/A", 0, 1);
+        idleUntilEvicted(reaper, clock);
+        assertTrue(s.lastProbeAtMillis() >= s.firstProbeAtMillis(),
+                s.firstProbeAtMillis() + " > " + s.lastProbeAtMillis());
+    }
+
+    @Test
+    void aStoreThatNeverReachedDiskIsNotContinued(@TempDir Path dir) throws Exception {
+        AtomicLong clock = new AtomicLong(0);
+        TestStoreRegistry reg = reg(dir, clock);
+        reg.forCoverageKey("K").record(7L, "com/x/A", 0, 1);
+        TestStoreRegistry.StopResult closed = reg.closeForStop("K", "passed");  // binary stop, persist=false
+        assertNotNull(closed);
+        assertFalse(Files.exists(dir.resolve("K.exec")));
+        assertEquals(0, reg.forCoverageKey("K").generation(), "nothing on disk to merge into: a fresh generation");
+
+        reg.forCoverageKey("E");                                           // empty: stop writes nothing
+        reg.stop("E", "passed");
+        assertEquals(0, reg.forCoverageKey("E").generation());
+    }
+
+    @Test
+    void aStoppedStoreWhoseExecWasWrittenIsContinued(@TempDir Path dir) throws Exception {
+        AtomicLong clock = new AtomicLong(0);
+        TestStoreRegistry reg = reg(dir, clock);
+        reg.forCoverageKey("K").record(7L, "com/x/A", 0, 2);
+        reg.stop("K", "passed");
+        TestStore again = reg.forCoverageKey("K");
+        assertEquals(1, again.generation());
+        again.record(7L, "com/x/A", 1, 2);
+        reg.stop("K", "passed");
+        boolean[] a = probes(dir.resolve("K.exec"), 7L);
+        assertTrue(a[0] && a[1]);
     }
 }

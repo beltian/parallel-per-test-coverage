@@ -5,6 +5,7 @@ import io.pjacoco.agent.inbound.BaggageParser;
 import io.pjacoco.agent.observability.AgentLog;
 import io.pjacoco.agent.observability.Metrics;
 import io.pjacoco.agent.store.TestStore;
+import io.pjacoco.agent.store.TestKeys;
 import io.pjacoco.agent.store.TestStoreRegistry;
 import io.pjacoco.agent.trace.CoverageKeyResolver;
 import io.pjacoco.agent.trace.BraveTestIdSource;
@@ -25,7 +26,9 @@ import net.bytebuddy.asm.Advice;
  * <p>Key resolution order (highest to lowest priority):
  * <ol>
  *   <li>{@code testKeyHeader} — when that option names a header and the request carries it, its value
- *       is the testId (issue #5). The context is pinned so a tracer scope cannot replace it.</li>
+ *       is the testId (issue #5). The context is pinned so a tracer scope cannot replace it. A value the
+ *       registry refuses (strict mode) or that is not a plain file name blocks attribution for the
+ *       request instead of falling through to the tracer.</li>
  *   <li>{@link OtelTestIdSource} — reads the current OTel trace ID from the thread context.</li>
  *   <li>{@link BraveTestIdSource} — reads the current Brave trace ID from the thread context.</li>
  *   <li>Local/baggage fallback — reads {@code test.id} from one of three headers, in priority
@@ -78,15 +81,20 @@ public final class ServletAdvice {
 
             // Explicit test key header wins over the trace id (issue #5). Like the baggage fallback it
             // follows the plain registry contract (REQ-MM-006): strict needs a started test, lenient creates.
+            // Three states: absent -> fall through to the tracer; present and accepted -> pinned to that
+            // store; present but refused (strict + unregistered, or not a plain file name) -> blocked for
+            // this request, so the tracer path cannot auto-create a trace exec for a call that named a test.
             String keyHeader = testKeyHeader;
             if (keyHeader != null) {
                 String explicit = trimToNull(header(request, keyHeader));
                 if (explicit != null) {
-                    TestStore store = reg.active(explicit, "header");
+                    TestStore store = safeKey(explicit) ? reg.active(explicit, "header") : null;
                     if (store != null) {
                         CoverageContext.setPinned(store);
-                        return;
+                    } else {
+                        CoverageContext.setBlocked();
                     }
+                    return;
                 }
             }
 
@@ -98,6 +106,7 @@ public final class ServletAdvice {
             // If no tracer context is active, fall back to the baggage headers (REQ-007 + REQ-MM-004).
             if (key == null) {
                 String local = fallbackTestId(request);
+                if (local != null && !safeKey(local)) local = null;   // not a plain file name: ignore it
                 if (local != null) {
                     key = local;
                     source = "baggage";
@@ -156,6 +165,14 @@ public final class ServletAdvice {
             return legacy;
         }
         return null;
+    }
+
+    /** External keys become file names: refuse anything that is not a plain one (counted). */
+    static boolean safeKey(String key) {
+        if (TestKeys.isSafeExternalKey(key)) return true;
+        Metrics m = metrics;
+        if (m != null) m.unsafeTestKeys.incrementAndGet();
+        return false;
     }
 
     static String trimToNull(String v) {

@@ -89,6 +89,9 @@ dependencies {
     integrationTestImplementation("org.apache.kafka:kafka-clients:3.4.1")
     integrationTestImplementation("org.springframework.kafka:spring-kafka:2.9.13")
     integrationTestImplementation("org.springframework.amqp:spring-amqp:2.4.17")
+    // 2-arg listeners: Spring JMS SessionAwareMessageListener, Spring Rabbit ChannelAwareMessageListener
+    integrationTestImplementation("org.springframework:spring-jms:5.3.39")
+    integrationTestImplementation("org.springframework.amqp:spring-rabbit:2.4.17")
 }
 
 // TargetService/SampleServlet are kept at Java 8 bytecode so jacoco uses ClassFieldProbeArrayStrategy

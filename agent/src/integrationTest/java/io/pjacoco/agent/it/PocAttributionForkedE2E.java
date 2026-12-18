@@ -3,7 +3,6 @@ package io.pjacoco.agent.it;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -57,7 +56,8 @@ class PocAttributionForkedE2E {
     @Test
     void headerAttributionAndDiagnosticExecs(@TempDir Path tmp) throws Exception {
         String agentJar = System.getProperty("pjacoco.shadedJar");
-        assumeTrue(agentJar != null && new File(agentJar).isFile(), "pjacoco.shadedJar not provided");
+        assertTrue(agentJar != null && new File(agentJar).isFile(),
+                "pjacoco.shadedJar must point at the built agent jar, got: " + agentJar);
         Path out = tmp.resolve("cov");
         File log = tmp.resolve("child.log").toFile();
         List<String> cmd = new ArrayList<String>();
@@ -82,9 +82,21 @@ class PocAttributionForkedE2E {
         assertFalse(test.contains(P + "OrphanWork"), "a context-less thread is not credited to the test");
         assertFalse(test.contains(P + "StartupWork"));
 
-        assertTrue(classes(out.resolve("_startup.exec")).contains(P + "StartupWork"), text);
-        assertTrue(classes(out.resolve("_single-active.exec")).contains(P + "OrphanWork"), text);
-        assertTrue(classes(out.resolve("_unattributed.exec")).contains(P + "BetweenWork"), text);
-        assertEquals(1, Files.list(out).filter(p -> p.getFileName().toString().equals("KafkaIT#order.json")).count());
+        assertTrue(classes(diagnostic(out, "_startup")).contains(P + "StartupWork"), text);
+        assertTrue(classes(diagnostic(out, "_single-active")).contains(P + "OrphanWork"), text);
+        assertTrue(classes(diagnostic(out, "_unattributed")).contains(P + "BetweenWork"), text);
+        assertTrue(Files.isRegularFile(out.resolve("KafkaIT#order.json")), "sidecar next to the test exec");
+        assertFalse(Files.exists(out.resolve("_startup.exec")), "diagnostics stay out of the per-test directory");
+    }
+
+    /** The one {@code _diagnostics/<name>-<pid>.exec} the child process wrote for {@code name}. */
+    private static Path diagnostic(Path out, String name) throws Exception {
+        Path dir = out.resolve("_diagnostics");
+        List<Path> found = new ArrayList<Path>();
+        try (java.nio.file.DirectoryStream<Path> files = Files.newDirectoryStream(dir, name + "-*.exec")) {
+            for (Path f : files) found.add(f);
+        }
+        assertEquals(1, found.size(), name + " diagnostics in " + dir + ": " + found);
+        return found.get(0);
     }
 }

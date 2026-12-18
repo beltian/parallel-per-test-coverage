@@ -11,6 +11,11 @@ import io.pjacoco.agent.store.TestStore;
  * tracer scope entered later on the same thread ({@code TraceScopeBridge}) does not replace it, so an
  * explicit test key wins over the trace id. The pin lives in a second thread-local that only the
  * (per-request) activation paths read; the per-probe hot path never touches it.
+ *
+ * <p>A request or message that carries an explicit test key the registry refuses (strict mode, an
+ * unregistered or unsafe key) is <em>blocked</em>: pinned with no store. Its probes are not recorded
+ * for any test, and a tracer scope cannot open a trace store for them either — the caller named a test,
+ * so its coverage must not leak into a trace-id exec.
  */
 public final class CoverageContext {
     private static final ThreadLocal<TestStore> ACTIVE = new ThreadLocal<TestStore>();
@@ -28,13 +33,19 @@ public final class CoverageContext {
         PINNED.set(Boolean.TRUE);
     }
 
+    /** Block attribution on this thread: no active store, and pinned so no tracer scope can set one. */
+    public static void setBlocked() {
+        ACTIVE.remove();
+        PINNED.set(Boolean.TRUE);
+    }
+
     /** True if the current context came from an explicit test key and must not be replaced by a tracer scope. */
     public static boolean isPinned() { return PINNED.get() != null; }
 
     /** Restore a previously captured state (store + pin), e.g. on exit of a nested activation. */
     public static void restore(TestStore store, boolean pinned) {
         if (store == null) {
-            clear();
+            if (pinned) setBlocked(); else clear();
             return;
         }
         ACTIVE.set(store);

@@ -96,4 +96,44 @@ class MessagingWeaveIT {
         new KafkaListener().onMessage(new ConsumerRecord<String, String>("orders", 0, 1L, "k", "v"));
         assertEquals("trace-1", seen.get());
     }
+
+    @Test
+    void sessionAwareJmsListenerTwoArgsIsWoven() {
+        registry.start("JmsIT#session", null, null);
+        new MessagingListeners.SessionAwareJmsListener().onMessage(jmsMessage("JmsIT#session"), null);
+        assertEquals("JmsIT#session", seen.get());
+        assertNull(CoverageContext.get());
+    }
+
+    @Test
+    void channelAwareAmqpListenerTwoArgsIsWoven() {
+        registry.start("AmqpIT#channel", null, null);
+        org.springframework.amqp.core.MessageProperties props = new org.springframework.amqp.core.MessageProperties();
+        props.setHeader(HEADER, "AmqpIT#channel");
+        new MessagingListeners.ChannelAwareAmqpListener()
+                .onMessage(new org.springframework.amqp.core.Message(new byte[0], props), null);
+        assertEquals("AmqpIT#channel", seen.get());
+    }
+
+    @Test
+    void acknowledgingConsumerAwareKafkaListenerThreeArgsIsWoven() {
+        registry.start("KafkaIT#ack", null, null);
+        ConsumerRecord<String, String> rec = new ConsumerRecord<String, String>("orders", 0, 2L, "k", "v");
+        rec.headers().add(HEADER, "KafkaIT#ack".getBytes(StandardCharsets.UTF_8));
+        new MessagingListeners.AckConsumerKafkaListener().onMessage(rec, null, null);
+        assertEquals("KafkaIT#ack", seen.get());
+    }
+
+    @Test
+    void refusedHeaderKeyDoesNotRunUnderTheConsumerTraceAndIsRestored() {
+        // strict registry: the message names a test that was never started (review of PR #6)
+        TestStore previous = registry.forCoverageKey("consumer-trace");
+        CoverageContext.set(previous);
+        ConsumerRecord<String, String> rec = new ConsumerRecord<String, String>("orders", 0, 3L, "k", "v");
+        rec.headers().add(HEADER, "NeverStartedIT#x".getBytes(StandardCharsets.UTF_8));
+        new KafkaListener().onMessage(rec);
+        assertNull(seen.get(), "no store inside the listener: not the consumer's trace store");
+        assertSame(previous, CoverageContext.get(), "consumer thread context restored");
+        assertNull(registry.peek("NeverStartedIT#x"));
+    }
 }

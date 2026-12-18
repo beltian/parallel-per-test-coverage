@@ -220,7 +220,10 @@ public final class TestStoreRegistry {
         if (store == null) {
             return null;
         }
-        remember(store);
+        // Not remembered here: only a store whose exec reached disk (persistClosed) can be continued.
+        // An earlier generation that is already on disk is still remembered, so a later recreate of the
+        // key merges into that file instead of overwriting it.
+        if (store.flushCount() > 0) remember(store);
         boolean wasEmpty = store.classCount() == 0 && store.droppedProbes() == 0;
         return new StopResult(store, testId, result, wasEmpty);
     }
@@ -239,7 +242,7 @@ public final class TestStoreRegistry {
                 writer.writeSidecarFile(outputDir, closed.snapshot(), closed.result(), commitSha,
                         stoppedAt, "complete");
             }
-            remember(closed.snapshot());   // refresh: the flush above advanced its flush history
+            if (writeExec) remember(closed.snapshot());   // its exec is on disk now: a recreate continues it
         } catch (Exception e) {
             metrics.swallowedExceptions.incrementAndGet();
             log.warn("flush-error", "persist failed testId=" + closed.testId() + ": " + e);
