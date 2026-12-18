@@ -57,7 +57,7 @@ class DropAttributorCaptureTest {
 
         a.writeDiagnostics(new ExecWriter(), dir, 1L);
         Path d = dir.resolve("_diagnostics");
-        String jvm = "-" + AggregateWriter.pidToken() + ".exec";
+        String jvm = "-" + DropAttributor.jvmToken() + ".exec";
         assertTrue(probes(d.resolve("_startup" + jvm), 11L)[0]);
         assertTrue(probes(d.resolve("_single-active" + jvm), 11L)[1]);
         assertTrue(probes(d.resolve("_ambiguous" + jvm), 11L)[2]);
@@ -138,6 +138,12 @@ class DropAttributorCaptureTest {
         assertTrue(DropAttributor.isDiagnosticExec("_unattributed.exec"));
         assertTrue(DropAttributor.isDiagnosticExec("_unattributed-12345.exec"));
         assertTrue(DropAttributor.isDiagnosticExec("_single-active-12345.exec"));
+        assertTrue(DropAttributor.isDiagnosticExec("_startup-1-0a1b2c3d.exec"));
+        // re-review of PR #6: in containers every JVM can be pid 1, so the name carries a per-JVM nonce too
+        String token = DropAttributor.jvmToken();
+        assertTrue(token.startsWith(AggregateWriter.pidToken() + "-"), token);
+        assertTrue(token.substring(AggregateWriter.pidToken().length() + 1).matches("[0-9a-f]{8}"), token);
+        assertTrue(DropAttributor.isDiagnosticExec("_startup-" + DropAttributor.jvmToken() + ".exec"));
         assertFalse(DropAttributor.isDiagnosticExec("_unattributed-.exec"));
         assertFalse(DropAttributor.isDiagnosticExec("_unattributed.json"));
         assertFalse(DropAttributor.isDiagnosticExec("my_test.exec"));

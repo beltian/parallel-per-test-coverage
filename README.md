@@ -422,8 +422,8 @@ testId의 stop은 text/binary 모두 **404**(≤1.4.0의 text 경로는 거짓 `
 | `inFlightGuardMillis` | eviction 시 최근 `inFlightGuardMillis` 이내에 업데이트된 store를 in-flight로 간주해 보호한다. 불가피한 in-flight eviction은 `evictedInFlightTraces` 카운터로 관측된다. | `traceIdleFlushMillis` 값 (기본 30s) |
 | `incompleteAttributionThreshold` | 드롭 비율(`droppedProbes/(dropped+recorded)`)이 이 값을 **초과할 때만** 사이드카에 `incompleteAttribution`을 표기. 단일 active 테스트에 섞인 배경-스레드 미세 노이즈의 오표기를 억제(예 `0.05`). 기본 `0.0`=드롭 있으면 표기(현행). `droppedProbes`/`recordedProbes`는 임계와 무관하게 항상 노출. | `0.0` |
 | `excludeGenerated` | Spring CGLIB(`$$SpringCGLIB$$`, `$$EnhancerBySpringCGLIB$$`, `$$FastClassBySpringCGLIB$$`, `$$EnhancerByCGLIB$$`)·Hibernate(`$HibernateProxy$`) 생성 프록시를 계측에서 제외. 사용자 `excludes`와 **합쳐서** 적용되며(`excludes=a*` → `a*:<생성 프록시 패턴>`), 원래 클래스는 그대로 계측된다. 리포트에서 매칭되지 않는 classId를 없애려는 목적. `false`면 이전 동작. | `true` |
-| `unattributedExec` | 어떤 테스트에도 귀속되지 않은 probe를 카운터만 남기지 않고 진단용 exec로 저장: `_startup`(테스트 store가 생기기 전), `_unattributed`(테스트 사이, active 0개), `_ambiguous`(active 2개 이상), `_single-active`(active 1개지만 스레드 컨텍스트 없음 — 해당 테스트의 `droppedProbes`에는 계속 집계). 종료 시 `_diagnostics/<이름>-<pid>.exec`로 작성(같은 이름의 testId exec를 덮어쓰지 않고, 여러 JVM이 같은 디렉터리를 써도 충돌하지 않음). per-test exec들과 합치면 전체 실행 집계와 같다. | `false` |
-| `testKeyHeader` | 지정한 헤더 값을 testId로 사용(trace id보다 우선). HTTP 요청 헤더, 그리고 메시지 컨슈머(JMS `MessageListener`(javax/jakarta), Spring JMS `SessionAwareMessageListener`, Spring Kafka 레코드 리스너, Spring AMQP `MessageListener`/`ChannelAwareMessageListener`)의 메시지 헤더(Kafka 헤더·JMS 프로퍼티·AMQP 헤더)에서 읽는다. 리스너 호출 동안 컨텍스트를 고정(트레이서 scope가 덮어쓰지 못함)하고 끝나면 이전 컨텍스트로 되돌린다. 키는 일반 레지스트리 규칙을 따른다(strict면 `start`된 testId만, `autoRegister=true`면 자동 생성). 헤더가 있는데 거부된 경우(미등록, 또는 `/`·`\`·`..`·제어문자 포함·200자 초과)에는 trace id로 넘어가지 않고 그 요청/메시지를 어떤 테스트에도 귀속하지 않는다. 경로처럼 생긴 키는 `autoRegister`와 무관하게 거부되고 `unsafeTestKeys` 메트릭으로 집계된다. Kafka 배치 리스너는 아직 대상이 아님. | — (끔) |
+| `unattributedExec` | 어떤 테스트에도 귀속되지 않은 probe를 카운터만 남기지 않고 진단용 exec로 저장: `_startup`(테스트 store가 생기기 전), `_unattributed`(테스트 사이, active 0개), `_ambiguous`(active 2개 이상), `_single-active`(active 1개지만 스레드 컨텍스트 없음 — 해당 테스트의 `droppedProbes`에는 계속 집계). 종료 시 `_diagnostics/<이름>-<pid>-<nonce>.exec`로 작성(같은 이름의 testId exec를 덮어쓰지 않고, 컨테이너마다 PID가 1이어도 JVM별 랜덤 nonce로 구분되어 같은 볼륨을 공유해도 충돌하지 않음). per-test exec들과 합치면 전체 실행 집계와 같다. | `false` |
+| `testKeyHeader` | 지정한 헤더 값을 testId로 사용(trace id보다 우선). HTTP 요청 헤더, 그리고 메시지 컨슈머(JMS `MessageListener`(javax/jakarta), Spring JMS `SessionAwareMessageListener`, Spring Kafka 레코드 리스너, Spring AMQP `MessageListener`/`ChannelAwareMessageListener`)의 메시지 헤더(Kafka 헤더·JMS 프로퍼티·AMQP 헤더)에서 읽는다. 리스너 호출 동안 컨텍스트를 고정(트레이서 scope가 덮어쓰지 못함)하고 끝나면 이전 컨텍스트로 되돌린다. 키는 일반 레지스트리 규칙을 따른다(strict면 `start`된 testId만, `autoRegister=true`면 자동 생성). 헤더가 있는데 거부된 경우(미등록, 또는 `/`·`\`·`..`·제어문자 포함·UTF-8 200바이트 초과)에는 trace id로 넘어가지 않고 그 요청/메시지를 어떤 테스트에도 귀속하지 않는다. 경로처럼 생긴 키는 `autoRegister`와 무관하게 거부되고 `unsafeTestKeys` 메트릭으로 집계된다. Kafka 배치 리스너는 아직 대상이 아님. | — (끔) |
 | `commitSha` | manifest 헤더에 기록(또는 env `PJACOCO_COMMIT`) | — |
 
 ## 산출물
@@ -434,7 +434,7 @@ coverage/
   T1.json        # 사이드카: testId·result·classCount·retryCount·shardId·status·durationMs · droppedProbes/recordedProbes/incompleteAttribution(손실 시)
                  #   · flushCount·generation·keySource(control/header/otel/brave/baggage…)·firstProbeAtMillis·lastProbeAtMillis …
                  #   같은 testId가 다시 flush되면(generation>0) exec는 기존 파일과 OR 병합되고 사이드카의 classCount·recordedProbes는 병합된 exec 기준
-  _diagnostics/_startup-<pid>.exec … # unattributedExec=true일 때만: 귀속되지 않은 probe의 진단용 exec
+  _diagnostics/_startup-<pid>-<nonce>.exec … # unattributedExec=true일 때만: 귀속되지 않은 probe의 진단용 exec
   manifest.json  # 전역 헤더: schemaVersion·jacocoVersion·commitSha·precision (premain 1회)
 ```
 

@@ -134,7 +134,7 @@ public final class AgentOptions {
      *  {@code _startup} (before the first test store existed), {@code _unattributed} (no test active),
      *  {@code _ambiguous} (2+ tests active), {@code _single-active} (exactly one test active; already
      *  counted in that test's {@code droppedProbes}), each written as
-     *  {@code _diagnostics/<name>-<pid>.exec}. Default false. */
+     *  {@code _diagnostics/<name>-<pid>-<nonce>.exec}. Default false. */
     public boolean unattributedExec() { return Boolean.parseBoolean(get("unattributedExec", "false")); }
 
     /** Name of an HTTP header / Kafka record header / JMS message property / AMQP header whose value is

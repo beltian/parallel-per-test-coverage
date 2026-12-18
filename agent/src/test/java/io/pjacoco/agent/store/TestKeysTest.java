@@ -23,4 +23,19 @@ class TestKeysTest {
             assertFalse(TestKeys.isSafeExternalKey(bad), String.valueOf(bad));
         }
     }
+
+    /** Re-review of PR #6: the limit is UTF-8 bytes, since a Hangul char is one Java char but three bytes. */
+    @Test
+    void lengthLimitCountsUtf8Bytes() {
+        StringBuilder hangul = new StringBuilder();
+        for (int i = 0; i < TestKeys.MAX_LENGTH / 3; i++) hangul.append('\uD14C');      // 66 x "테" = 198 bytes
+        assertTrue(TestKeys.isSafeExternalKey(hangul.toString()), "198 bytes fits");
+        assertTrue(TestKeys.isSafeExternalKey(hangul + "ab"), "200 bytes fits");
+        assertFalse(TestKeys.isSafeExternalKey(hangul + "abc"), "201 bytes does not");
+        assertFalse(TestKeys.isSafeExternalKey(hangul + "\uD14C"), "201 bytes in 67 chars does not");
+
+        StringBuilder cjk90 = new StringBuilder();
+        for (int i = 0; i < 90; i++) cjk90.append('\u4E2D');                            // 90 chars, 270 bytes
+        assertFalse(TestKeys.isSafeExternalKey(cjk90.toString()), "well under 200 chars but over 255 bytes");
+    }
 }

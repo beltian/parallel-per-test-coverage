@@ -24,13 +24,13 @@ import java.util.Collection;
  * <p><b>Diagnostic execs (issue #2, {@code unattributedExec=true}).</b> The counters say <em>how many</em>
  * probes were lost, not <em>which</em>. With the option on, each dropped probe is also recorded into one
  * of four diagnostic stores, written at shutdown as vanilla jacoco execs a report can open, under
- * {@code <outputDir>/_diagnostics/} and suffixed with the per-JVM token ({@code -<pid>}), so they can
+ * {@code <outputDir>/_diagnostics/} and suffixed with the per-JVM token ({@code -<pid>-<nonce>}), so they can
  * never collide with a test's own exec and several JVMs sharing one output directory keep their own:
  * <ul>
- *   <li>{@code _startup-<pid>.exec} — no test store had existed yet (application start-up, warm-up);</li>
- *   <li>{@code _unattributed-<pid>.exec} — tests had run, but none was active;</li>
- *   <li>{@code _ambiguous-<pid>.exec} — two or more tests were active;</li>
- *   <li>{@code _single-active-<pid>.exec} — exactly one test was active (the probe is counted in that
+ *   <li>{@code _startup-<pid>-<nonce>.exec} — no test store had existed yet (application start-up, warm-up);</li>
+ *   <li>{@code _unattributed-<pid>-<nonce>.exec} — tests had run, but none was active;</li>
+ *   <li>{@code _ambiguous-<pid>-<nonce>.exec} — two or more tests were active;</li>
+ *   <li>{@code _single-active-<pid>-<nonce>.exec} — exactly one test was active (the probe is counted in that
  *       test's {@code droppedProbes}, but its coverage is not added to that test's exec).</li>
  * </ul>
  * Together with the per-test execs these cover every probe that fired on an instrumented class: the
@@ -44,6 +44,16 @@ public final class DropAttributor {
     public static final String SINGLE_ACTIVE = "_single-active";
     /** Sub-directory of the output directory that holds the diagnostic execs. */
     public static final String DIAGNOSTICS_DIR = "_diagnostics";
+
+    /** {@code <pid>-<nonce>}, fixed for this JVM. The pid alone is not unique where containers share a
+     *  coverage volume (each JVM is often pid 1) or a pid is reused, so a random nonce drawn once at
+     *  start-up is appended. */
+    private static final String JVM_TOKEN = AggregateWriter.pidToken() + "-" + String.format("%08x",
+            java.util.concurrent.ThreadLocalRandom.current().nextInt() ^ (int) System.nanoTime()
+                    ^ System.identityHashCode(new Object()));
+
+    /** The {@code <pid>-<nonce>} suffix of this JVM's diagnostic execs. */
+    public static String jvmToken() { return JVM_TOKEN; }
 
     private final TestStoreRegistry registry;
     private final Metrics metrics;
@@ -63,7 +73,7 @@ public final class DropAttributor {
         this.metrics = metrics;
         this.captureProbes = captureProbes;
         long now = System.currentTimeMillis();
-        String jvm = "-" + AggregateWriter.pidToken();
+        String jvm = "-" + JVM_TOKEN;
         this.startup = new TestStore(STARTUP + jvm, now, null);
         this.unattributed = new TestStore(UNATTRIBUTED + jvm, now, null);
         this.ambiguous = new TestStore(AMBIGUOUS + jvm, now, null);
@@ -110,7 +120,7 @@ public final class DropAttributor {
         throw new IllegalArgumentException(name);
     }
 
-    /** Write each non-empty diagnostic store as {@code <dir>/_diagnostics/<name>-<pid>.exec} (shutdown).
+    /** Write each non-empty diagnostic store as {@code <dir>/_diagnostics/<name>-<pid>-<nonce>.exec} (shutdown).
      *  No-op when capture is off. */
     public void writeDiagnostics(ExecWriter writer, Path dir, long nowMillis) throws Exception {
         if (!captureProbes) return;
@@ -124,7 +134,8 @@ public final class DropAttributor {
     public static Path diagnosticsDir(Path dir) { return dir.resolve(DIAGNOSTICS_DIR); }
 
     /** True for the file names {@link #writeDiagnostics} produces (they are not tests): the per-JVM
-     *  names and, for execs collected by hand from an older agent, the bare names. */
+     *  names ({@code <name>-<pid>-<nonce>.exec}, or {@code <name>-<pid>.exec} from the previous
+     *  build) and, for execs collected by hand from an older agent, the bare names. */
     public static boolean isDiagnosticExec(String fileName) {
         for (String base : new String[] {STARTUP, UNATTRIBUTED, AMBIGUOUS, SINGLE_ACTIVE}) {
             if (fileName.equals(base + ".exec")) return true;
