@@ -82,7 +82,7 @@ class PjacocoCacheCorrectnessFunctionalTest {
         write(consumer.resolve("build.gradle.kts"),
                 "plugins {\n"
               + "    java\n"
-              + "    id(\"io.github.beltian.pjacoco\")\n"
+              + "    id(\"dev.testseam.pjacoco\")\n"
               + "}\n"
               + "repositories {\n"
               + "    mavenCentral()\n"

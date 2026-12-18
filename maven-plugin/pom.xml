@@ -5,11 +5,11 @@
   <modelVersion>4.0.0</modelVersion>
 
   <!-- Built with Maven (not the Gradle multi-module build) because it produces a Maven plugin and
-       needs the maven-plugin-plugin descriptor generator. Resolves io.github.beltian.pjacoco:pjacoco-agent from the
+       needs the maven-plugin-plugin descriptor generator. Resolves dev.testseam.pjacoco:pjacoco-agent from the
        repository (publish the agent with `./gradlew :agent:publishToMavenLocal` first). -->
-  <groupId>io.github.beltian.pjacoco</groupId>
+  <groupId>dev.testseam.pjacoco</groupId>
   <artifactId>pjacoco-maven-plugin</artifactId>
-  <version>2.1.0</version>
+  <version>3.0.0</version>
   <packaging>maven-plugin</packaging>
 
   <name>pjacoco-maven-plugin</name>
@@ -25,7 +25,7 @@
   </licenses>
   <developers>
     <developer>
-      <id>beltian</id>
+      <id>baekchangjoon</id>
       <name>Changjoon Baek</name>
     </developer>
   </developers>
@@ -39,7 +39,7 @@
     <maven.compiler.release>8</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.version>3.9.9</maven.version>
-    <pjacoco.agent.version>2.1.0</pjacoco.agent.version>
+    <pjacoco.agent.version>3.0.0</pjacoco.agent.version>
   </properties>
 
   <dependencies>
@@ -63,7 +63,7 @@
     </dependency>
     <!-- Bundled so the agent jar appears in the plugin's artifact map at runtime (like jacoco). -->
     <dependency>
-      <groupId>io.github.beltian.pjacoco</groupId>
+      <groupId>dev.testseam.pjacoco</groupId>
       <artifactId>pjacoco-agent</artifactId>
       <version>${pjacoco.agent.version}</version>
       <scope>runtime</scope>

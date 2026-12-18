@@ -8,7 +8,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg"></a>
   <img alt="Java" src="https://img.shields.io/badge/Java-8%2B-orange">
   <img alt="JaCoCo" src="https://img.shields.io/badge/JaCoCo-0.8.11%E2%80%930.8.13-brightgreen">
-  <a href="https://central.sonatype.com/artifact/io.github.beltian.pjacoco/pjacoco-agent"><img alt="Maven Central" src="https://img.shields.io/maven-central/v/io.github.beltian.pjacoco/pjacoco-agent"></a>
+  <a href="https://central.sonatype.com/artifact/dev.testseam.pjacoco/pjacoco-agent"><img alt="Maven Central" src="https://img.shields.io/maven-central/v/dev.testseam.pjacoco/pjacoco-agent"></a>
   <a href="README.md"><img alt="Docs" src="https://img.shields.io/badge/Docs-KO%20%7C%20EN-green"></a>
 </p>
 
@@ -66,18 +66,37 @@ Test harness                          Target app JVM  (-javaagent:pjacoco-agent.
 
 ## Quick start (recommended)
 
-> ⚠️ **v2.0.0 BREAKING — coordinates (groupId) changed:** `io.pjacoco:*` → **`io.github.beltian.pjacoco:*`**,
-> Gradle plugin id `io.pjacoco.gradle` → **`io.github.beltian.pjacoco`** (required by Maven Central's
-> namespace verification). **≤1.4.1 artifacts keep the old `io.pjacoco` coordinates** and are consumable
-> only via GitHub Release assets / local install. Java package names (`io.pjacoco.*`), artifactIds, and
-> agent options/system properties (`pjacoco.*`) are **unchanged** — only build-script coordinates and the
-> plugin id need updating.
+<a id="migrating-from-2x"></a>
+### Migrating from 2.x (v3.0.0 coordinate change)
 
-> ✅ **Published on Maven Central (v2.0.0+):** the `io.github.beltian.pjacoco:*` coordinates (agent,
+> ⚠️ **v3.0.0 BREAKING — coordinates (groupId) changed:** `io.github.beltian.pjacoco:*` → **`dev.testseam.pjacoco:*`**,
+> Gradle plugin id `io.github.beltian.pjacoco` → **`dev.testseam.pjacoco`**. The repository moved to the
+> [testseam](https://github.com/testseam) organization and the coordinates follow the testseam umbrella name.
+> artifactIds, Java package names (`io.pjacoco.*`), and agent options/system properties (`pjacoco.*`) are
+> **unchanged** — only the groupId and the plugin id in your build need updating.
+>
+> | What | 2.x | 3.x |
+> |---|---|---|
+> | Maven groupId (agent, four testkits, maven-plugin) | `io.github.beltian.pjacoco` | `dev.testseam.pjacoco` |
+> | Gradle plugin id | `io.github.beltian.pjacoco` | `dev.testseam.pjacoco` |
+> | Maven `pluginGroups` (if you use the `pjacoco:` prefix) | `io.github.beltian.pjacoco` | `dev.testseam.pjacoco` |
+>
+> - **Maven dependencies and the Maven plugin:** bumping the old coordinates to a 3.x version still works —
+>   a relocation POM forwards to the new coordinates (Maven and Gradle both follow it, with a relocation
+>   warning in the build log). Change the groupId to silence the warning.
+> - **Gradle plugin id:** the Plugin Portal cannot relocate plugin ids, so the old id stops at **2.1.0**.
+>   Switch to `plugins { id("dev.testseam.pjacoco") version "3.0.0" }` to get 3.x.
+> - If one build pulls in both old-coordinate 2.x and new-coordinate 3.x, the differing groupIds are not
+>   seen as a conflict and the classes load twice. Move everything to the new coordinates.
+>
+> History: v2.0.0 changed `io.pjacoco:*` → `io.github.beltian.pjacoco:*` (plugin id `io.pjacoco.gradle` →
+> `io.github.beltian.pjacoco`). ≤1.4.1 stays on `io.pjacoco`, 2.x on `io.github.beltian.pjacoco`.
+
+> ✅ **Published on Maven Central (v3.0.0+; 2.x under the old coordinates):** the `dev.testseam.pjacoco:*` coordinates (agent,
 > the four testkits, and the maven-plugin) resolve straight from Maven Central — **Maven users can
 > copy the examples below verbatim.** No extra repository configuration needed.
 >
-> ✅ **Published on the Gradle Plugin Portal:** `plugins { id("io.github.beltian.pjacoco") version "2.1.0" }`
+> ✅ **Published on the Gradle Plugin Portal:** `plugins { id("dev.testseam.pjacoco") version "3.0.0" }`
 > resolves straight from the Portal — copy the examples below verbatim, no extra setup.
 >
 > (To install everything from source in one step: `./scripts/install-local.sh`.)
@@ -89,11 +108,11 @@ Test harness                          Target app JVM  (-javaagent:pjacoco-agent.
 >
 > ```bash
 > # v1.4.1+ jars embed their POMs, so they install without GAV flags. Order: agent first (the plugin and testkits reference it).
-> mvn install:install-file -Dfile=pjacoco-agent-2.1.0.jar \
->   -DgroupId=io.github.beltian.pjacoco -DartifactId=pjacoco-agent -Dversion=2.1.0 -Dpackaging=jar   # agent is a shaded jar, so pass the GAV
-> mvn install:install-file -Dfile=pjacoco-testkit-2.1.0.jar            # embedded POM
-> mvn install:install-file -Dfile=pjacoco-testkit-junit5-2.1.0.jar     # embedded POM (pulls testkit-core transitively)
-> mvn install:install-file -Dfile=pjacoco-maven-plugin-2.1.0.jar       # embedded POM
+> mvn install:install-file -Dfile=pjacoco-agent-3.0.0.jar \
+>   -DgroupId=dev.testseam.pjacoco -DartifactId=pjacoco-agent -Dversion=3.0.0 -Dpackaging=jar   # agent is a shaded jar, so pass the GAV
+> mvn install:install-file -Dfile=pjacoco-testkit-3.0.0.jar            # embedded POM
+> mvn install:install-file -Dfile=pjacoco-testkit-junit5-3.0.0.jar     # embedded POM (pulls testkit-core transitively)
+> mvn install:install-file -Dfile=pjacoco-maven-plugin-3.0.0.jar       # embedded POM
 > ```
 > ≤1.4.0 release jars carry no testkit POMs, so they install with stub POMs — in that case add
 > `pjacoco-testkit` (core) to your dependencies **manually**.
@@ -108,15 +127,15 @@ examples: [`samples/gradle-sample`](samples/gradle-sample) · [`samples/maven-sa
 **Gradle** (`build.gradle.kts`):
 
 ```kotlin
-plugins { id("io.github.beltian.pjacoco") version "2.1.0" }
+plugins { id("dev.testseam.pjacoco") version "3.0.0" }
 
 pjacoco {
     includes.set(listOf("com.example.*"))
     attachTo.set(listOf("integrationTest"))   // inject the agent + control-url into this test JVM
 }
 dependencies {
-    testImplementation("io.github.beltian.pjacoco:pjacoco-testkit-junit5:2.1.0")
-    testImplementation("io.github.beltian.pjacoco:pjacoco-testkit-restassured:2.1.0")
+    testImplementation("dev.testseam.pjacoco:pjacoco-testkit-junit5:3.0.0")
+    testImplementation("dev.testseam.pjacoco:pjacoco-testkit-restassured:3.0.0")
 }
 ```
 
@@ -130,13 +149,13 @@ class OwnerBlackBoxIT {
 
 > For a separately-launched server, point `attachTo` at the test task (testkit side gets the
 > control-url) and wire the exposed `pjacoco.agentJvmArg` property onto the server launch. For JUnit 4
-> use `@Rule PjacocoRule` from `io.github.beltian.pjacoco:pjacoco-testkit-junit4`.
+> use `@Rule PjacocoRule` from `dev.testseam.pjacoco:pjacoco-testkit-junit4`.
 
 **Maven** (`pom.xml`): `prepare-agent` sets `pjacoco.argLine`, which surefire references.
 
 ```xml
 <plugin>
-  <groupId>io.github.beltian.pjacoco</groupId><artifactId>pjacoco-maven-plugin</artifactId><version>2.1.0</version>
+  <groupId>dev.testseam.pjacoco</groupId><artifactId>pjacoco-maven-plugin</artifactId><version>3.0.0</version>
   <executions><execution><goals><goal>prepare-agent</goal></goals></execution></executions>
   <configuration><includes><include>com.example.*</include></includes></configuration>
 </plugin>
@@ -146,8 +165,8 @@ class OwnerBlackBoxIT {
 </plugin>
 ```
 
-> Artifact names: agent `io.github.beltian.pjacoco:pjacoco-agent`, testkit `io.github.beltian.pjacoco:pjacoco-testkit[-junit5|-junit4|-restassured]`,
-> Gradle plugin id `io.github.beltian.pjacoco`, Maven plugin `io.github.beltian.pjacoco:pjacoco-maven-plugin`. Everything
+> Artifact names: agent `dev.testseam.pjacoco:pjacoco-agent`, testkit `dev.testseam.pjacoco:pjacoco-testkit[-junit5|-junit4|-restassured]`,
+> Gradle plugin id `dev.testseam.pjacoco`, Maven plugin `dev.testseam.pjacoco:pjacoco-maven-plugin`. Everything
 > resolves straight from Maven Central and the Gradle Plugin Portal (no local install needed) —
 > publishing procedure and validation: [`docs/PUBLISHING.md`](docs/PUBLISHING.md).
 
@@ -160,21 +179,21 @@ needed; each test method's start and end are the flush boundary.
 **Prerequisites (this path):** JUnit 5 (Jupiter) or JUnit 4 on the test classpath; JDK 8+ to run;
 JDK 17+ to build from source.
 
-**Recommended: plugin + testkit.** Add the `io.github.beltian.pjacoco` plugin and the `pjacoco-testkit-junit5`
+**Recommended: plugin + testkit.** Add the `dev.testseam.pjacoco` plugin and the `pjacoco-testkit-junit5`
 dependency, and the JUnit 5 extension applies across the whole suite automatically (no annotation).
 The Gradle plugin enables JUnit 5 extension autodetection for you, so no `@ExtendWith` is needed — on
 Maven you enable it via `junit-platform.properties` (covered under "JUnit 5 auto-registration on Maven"
 below). JUnit 4 is handled by the agent, so it needs no `@Rule` either.
 
 ```kotlin
-plugins { id("io.github.beltian.pjacoco") version "2.1.0" }
+plugins { id("dev.testseam.pjacoco") version "3.0.0" }
 
 pjacoco {
     attachTo.set(listOf("test"))          // the test task(s) to inject the agent into
     includes.set(listOf("com.example.*")) // the in-process path needs no control-url
 }
 dependencies {
-    testImplementation("io.github.beltian.pjacoco:pjacoco-testkit-junit5:2.1.0")   // JUnit 5 applied automatically
+    testImplementation("dev.testseam.pjacoco:pjacoco-testkit-junit5:3.0.0")   // JUnit 5 applied automatically
     // JUnit 4 works from the agent alone — no dependency, no @Rule
 }
 ```
@@ -294,7 +313,7 @@ First get the jar — from [Releases](../../releases/latest), or build it:
 
 ```bash
 # Download a specific version (find the version on the Releases page)
-wget https://github.com/testseam/pjacoco/releases/download/v2.1.0/pjacoco-agent-2.1.0.jar
+wget https://github.com/testseam/pjacoco/releases/download/v3.0.0/pjacoco-agent-3.0.0.jar
 # Or grab the latest release with the gh CLI
 gh release download --repo testseam/pjacoco --pattern 'pjacoco-agent-*.jar'
 # Or build it (JDK 17+ to run Gradle; the artifact targets Java 8)
@@ -302,7 +321,7 @@ JAVA_HOME=<jdk17+> ./gradlew :agent:shadowJar    # → agent/build/libs/pjacoco-
 ```
 
 > ⚠️ **v1.3.0 BREAKING — agent jar renamed:** `jacocoagent-parallel*.jar` → **`pjacoco-agent*.jar`** (= the
-> Maven artifactId `io.github.beltian.pjacoco:pjacoco-agent`). **Depend on the coordinate `io.github.beltian.pjacoco:pjacoco-agent`, not the
+> Maven artifactId `dev.testseam.pjacoco:pjacoco-agent`). **Depend on the coordinate `dev.testseam.pjacoco:pjacoco-agent`, not the
 > filename** — scripts that `find`/download by the old name will break. v1.3.0–v1.4.x releases also attach the
 > old name `jacocoagent-parallel-<ver>.jar` as a **deprecated alias asset** during the migration window (removed
 > afterwards).
@@ -438,14 +457,15 @@ JAVA_HOME=<jdk17+> scripts/mutation-e2e.sh   # mutation campaign
 ## Layout (Gradle multi-module)
 
 ```
-agent/                  io.github.beltian.pjacoco:pjacoco-agent             # -javaagent (Bootstrap, ProbeInstrumentation,
-                                                             #   CoverageBridge, ControlEndpoint, inbound SPI …)
-testkit-core/           io.github.beltian.pjacoco:pjacoco-testkit           # testkit core (control API, zero deps, Java 8)
-testkit-junit5/         io.github.beltian.pjacoco:pjacoco-testkit-junit5    # PjacocoExtension
-testkit-junit4/         io.github.beltian.pjacoco:pjacoco-testkit-junit4    # PjacocoRule
-testkit-restassured/    io.github.beltian.pjacoco:pjacoco-testkit-restassured  # baggage filter
-gradle-plugin/          id "io.github.beltian.pjacoco"               # resolve the agent + wire -javaagent
-maven-plugin/           io.github.beltian.pjacoco:pjacoco-maven-plugin      # prepare-agent (Maven builds)
+agent/                  dev.testseam.pjacoco:pjacoco-agent                   # -javaagent (Bootstrap, ProbeInstrumentation,
+                                                                             #   CoverageBridge, ControlEndpoint, inbound SPI …)
+testkit-core/           dev.testseam.pjacoco:pjacoco-testkit                 # testkit core (control API, zero deps, Java 8)
+testkit-junit5/         dev.testseam.pjacoco:pjacoco-testkit-junit5          # PjacocoExtension
+testkit-junit4/         dev.testseam.pjacoco:pjacoco-testkit-junit4          # PjacocoRule
+testkit-restassured/    dev.testseam.pjacoco:pjacoco-testkit-restassured     # baggage filter
+gradle-plugin/          id "dev.testseam.pjacoco"                            # resolve the agent + wire -javaagent
+maven-plugin/           dev.testseam.pjacoco:pjacoco-maven-plugin            # prepare-agent (Maven builds)
+legacy-relocation/      io.github.beltian.pjacoco:* (POM only)               # relocation POMs: old io.github.beltian.pjacoco → new coordinates
 samples/                gradle-sample · maven-sample         # complete runnable end-to-end examples
 spike/                  # M4 instrumentation-mechanism validation PoC (standalone build)
 scripts/mutation-e2e.sh # mutation-campaign harness
@@ -510,7 +530,7 @@ time-based TTL eviction, JMX, backend upload.
 
 The project's own code is [MIT](LICENSE) © 2026 baekchangjoon.
 
-> **Distributed agent jar notice**: the `-javaagent` jar (`io.github.beltian.pjacoco:pjacoco-agent`) **embeds**
+> **Distributed agent jar notice**: the `-javaagent` jar (`dev.testseam.pjacoco:pjacoco-agent`) **embeds**
 > **JaCoCo core (EPL-2.0)** and **Byte Buddy (Apache-2.0)**, relocated under `io.pjacoco.shaded.*`. Each
 > component stays under its own license (it is NOT relicensed as MIT) and its original notices
 > (`about.html`, `META-INF/NOTICE`, …) are preserved inside the jar. Full details in

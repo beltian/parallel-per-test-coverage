@@ -1,6 +1,6 @@
 plugins {
     java
-    id("io.github.beltian.pjacoco") version "2.1.0"
+    id("dev.testseam.pjacoco") version "3.0.0"
 }
 
 repositories {
@@ -8,11 +8,11 @@ repositories {
     mavenCentral()
 }
 
-val pjacocoVersion = "2.1.0"
+val pjacocoVersion = "3.0.0"
 dependencies {
-    testImplementation("io.github.beltian.pjacoco:pjacoco-testkit-junit5:$pjacocoVersion")
-    testImplementation("io.github.beltian.pjacoco:pjacoco-testkit-junit4:$pjacocoVersion")
-    testImplementation("io.github.beltian.pjacoco:pjacoco-testkit-restassured:$pjacocoVersion")
+    testImplementation("dev.testseam.pjacoco:pjacoco-testkit-junit5:$pjacocoVersion")
+    testImplementation("dev.testseam.pjacoco:pjacoco-testkit-junit4:$pjacocoVersion")
+    testImplementation("dev.testseam.pjacoco:pjacoco-testkit-restassured:$pjacocoVersion")
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.3")
     testImplementation("io.rest-assured:rest-assured:5.4.0")
     testImplementation("junit:junit:4.13.2")
